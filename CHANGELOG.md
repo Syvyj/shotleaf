@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Screenshots pasted into web apps such as ChatGPT or Claude no longer look washed out. A shot taken on an external monitor carried that monitor's colour profile, which macOS understands and websites ignore; screenshots are now always sRGB. Shots with edits, a backdrop or a watermark were already fine, which is why it happened only sometimes.
+
 ## 0.5.0
 
 - Record the screen (⌘⇧6): choose an area, and a lime frame marks it while a small bar beside it has the time, Pause, Stop and Cancel (Stop is in the menu bar too, and ⌘⇧6 stops as well). The cursor and clicks are shown; the frame and bar are not, and there is no sound. The recording is an H.264 MP4 that plays in Telegram and on older phones.

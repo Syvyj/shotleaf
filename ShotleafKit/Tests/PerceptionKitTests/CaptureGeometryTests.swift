@@ -1,3 +1,5 @@
+import ImageIO
+import Foundation
 import Testing
 import CoreGraphics
 @testable import CaptureKit
@@ -52,5 +54,21 @@ struct CaptureGeometryTests {
         let image = try #require(ctx.makeImage())
         let payload = try ScreenCaptureService.payload(png: ScreenCaptureService.png(image))
         #expect(payload.width == 30 && payload.height == 12 && payload.mimeType == "image/png")
+    }
+
+    @Test("A screenshot in the display's colour profile is saved as sRGB, with its colours converted")
+    func pngIsSRGB() throws {
+        let p3 = try #require(CGColorSpace(name: CGColorSpace.displayP3))
+        let ctx = try #require(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: p3, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.setFillColor(CGColor(colorSpace: p3, components: [0.2, 0.2, 0.2, 1])!)
+        ctx.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        let original = try #require(ctx.makeImage())
+        let source = try #require(CGImageSourceCreateWithData(try ScreenCaptureService.png(original) as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        #expect(image.colorSpace?.name == CGColorSpace.sRGB)
+        // P3 0.2 grey is sRGB 0.2 grey (same tone curve and white): the tone is kept, not lightened.
+        let pixel = try #require(image.dataProvider?.data as Data?)
+        #expect(abs(Int(pixel[0]) - 51) <= 2)
     }
 }
