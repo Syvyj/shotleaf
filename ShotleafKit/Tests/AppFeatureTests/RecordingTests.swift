@@ -31,6 +31,20 @@ struct RecordingJoinTests {
         #expect(segments.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
     }
 
+    @Test("Parts that can't be joined are all handed over, playable")
+    func partsWhenJoinFails() async throws {
+        var segments: [URL] = []
+        for _ in 0..<2 { segments.append(try await TestVideo.make(seconds: 1, width: 320, height: 240, fps: 30)) }
+        defer { segments.forEach { try? FileManager.default.removeItem(at: $0) } }
+        let nowhere = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/Recording.mp4") // no such folder
+        #expect(try await ScreenRecorder.joinOrParts(segments, into: nowhere) == segments)
+        for part in segments { #expect(abs(try await seconds(part) - 1) < 0.1) }
+
+        let empty = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+        FileManager.default.createFile(atPath: empty.path, contents: Data())
+        await #expect(throws: (any Error).self) { try await ScreenRecorder.joinOrParts([empty], into: nowhere) } // nothing to hand over
+    }
+
     @Test("One segment is moved as is")
     func oneIsMoved() async throws {
         let segment = try await TestVideo.make(seconds: 1, width: 320, height: 240, fps: 30)

@@ -19,6 +19,7 @@ final class RecordingController: NSObject {
     /// There is, or is about to be, a video that quitting now would lose.
     var holdsVideo: Bool { phase != .idle && !picking }
 
+    /// Once per file: several when the parts between pauses couldn't be joined.
     @ObservationIgnored var finished: (URL) -> Void = { _ in }
     @ObservationIgnored var failed: (Error) -> Void = { _ in }
 
@@ -110,7 +111,7 @@ final class RecordingController: NSObject {
         phase = .busy
         hideChrome()
         Task { [self] in
-            do { finished(try await recorder.stop()) } catch { failed(error) }
+            do { try await recorder.stop().forEach(finished) } catch { failed(error) }
             phase = .idle
         }
     }

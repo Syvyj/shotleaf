@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3
+
+- Recording with pauses: if the parts can't be joined into one video, each part is kept as its own video. They used to be lost at the next launch.
+- Snippets: what you type right after an abbreviation stays, after the snippet (or at its {cursor}). It could be erased, or end up in the wrong place.
+
 ## 0.5.2
 
 - Quitting, updating or restarting while recording saves the recording to the screenshots folder. It used to be lost.

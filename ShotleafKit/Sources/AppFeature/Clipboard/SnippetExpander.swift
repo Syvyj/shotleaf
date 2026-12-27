@@ -10,6 +10,13 @@ final class SnippetExpander {
     let store: SnippetStore
     /// A snippet with {?questions}: the panel asks them.
     var ask: (Snippet) -> Void = { _ in }
+    // Replaced in tests, so no real keys are sent and the user's clipboard stays out of it.
+    var board = NSPasteboard.general
+    var frontApp: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    var pressDelete: @MainActor () -> Void = { Paster.pressDeleteOnce() }
+    var pressPaste: @MainActor () -> Void = { Paster.pressCommandV() }
+    var pressLeft: @MainActor (Int) -> Void = { Paster.pressLeft($0) }
+
     private var typed = ""
     /// The same keys read on the Latin layout: "mail" typed with Ukrainian on
     /// still matches (it comes out as "ьфшд" in `typed`).
@@ -17,6 +24,9 @@ final class SnippetExpander {
     private var monitors: [Any] = []
     /// Clicks, arrows, Tab, shortcuts so far: one during an expansion may have moved the caret.
     private var moves = 0
+    /// Typed on while an abbreviation is being replaced: erased with it and put into the snippet. Nil otherwise.
+    private var typedOn: String?
+    private var lastKey = ContinuousClock.now
 
     init(store: SnippetStore) { self.store = store }
 
@@ -45,8 +55,16 @@ final class SnippetExpander {
         default: break
         }
         guard mods.subtracting(.option).isEmpty, let chars = event.characters, !chars.isEmpty else { moved(); return }
+        type(chars, latin: Self.latin(event))
+    }
+
+    /// Characters the user typed.
+    func type(_ chars: String, latin: String? = nil) {
+        lastKey = .now
+        if typedOn != nil { typedOn! += chars; return }
+        moves += 1
         typed = String((typed + chars).suffix(64))
-        keys = String((keys + (Self.latin(event) ?? chars)).suffix(64))
+        keys = String((keys + (latin ?? chars)).suffix(64))
         guard let snippet = Self.match(typed, in: store.snippets) ?? Self.match(keys, in: store.snippets) else { return }
         reset()
         expand(snippet)
@@ -84,31 +102,65 @@ final class SnippetExpander {
     }
 
     private func expand(_ snippet: Snippet) {
-        let app = NSWorkspace.shared.frontmostApplication?.processIdentifier, moves = moves
+        let app = frontApp(), moves = moves
         // Still where the abbreviation was typed? Else nothing is deleted or pasted.
-        let here = { [weak self] in NSWorkspace.shared.frontmostApplication?.processIdentifier == app && self?.moves == moves }
-        let asks = !SnippetText.questions(in: snippet.text).isEmpty
+        let here = { [weak self] in self?.frontApp() == app && self?.moves == moves }
+        typedOn = ""
         Task {
-            // We see the abbreviation's last key before the app has typed it: let it land, then erase.
-            try? await Task.sleep(for: .milliseconds(50))
-            guard await Paster.pressDelete(snippet.abbreviation.count, while: here), here() else { return }
-            if asks { ask(snippet); return }
-            let saved = Paster.snapshot()
-            let filled = SnippetText.expand(snippet.text, clipboard: NSPasteboard.general.string(forType: .string) ?? "")
-            let watch = ReadWatch()
-            Paster.put(filled.text, images: store.imageURLs(snippet), watch: watch)
-            let ours = NSPasteboard.general.changeCount
-            try? await Task.sleep(for: .milliseconds(40))
-            guard here(), NSPasteboard.general.changeCount == ours else { Paster.restore(saved, ifStill: ours); return }
-            watch.armed = true
-            Paster.pressCommandV()
-            if filled.afterCursor > 0 {
+            guard let (saved, ours, watch, afterCursor) = await replace(snippet, while: here) else { return }
+            if afterCursor > 0 {
                 try? await Task.sleep(for: .milliseconds(120))
-                if here() { Paster.pressLeft(filled.afterCursor) }
+                if here() { pressLeft(afterCursor) }
             }
             // The old clipboard comes back once the app has taken the snippet (a slow app gets up to 2 s).
             await watch.waitForRead(upTo: .seconds(2))
-            Paster.restore(saved, ifStill: ours)
+            Paster.restore(saved, to: board, ifStill: ours)
         }
+    }
+
+    /// Erases the abbreviation and pastes the snippet. What the user types on meanwhile is erased too and
+    /// pasted as part of it. Nil: a question is asked instead, or the user has moved on.
+    private func replace(_ snippet: Snippet, while here: () -> Bool) async
+        -> (saved: [[NSPasteboard.PasteboardType: Data]], ours: Int, watch: ReadWatch, afterCursor: Int)? {
+        defer { typedOn = nil }
+        var erased = 0
+        var pending: Int { snippet.abbreviation.count + (typedOn?.count ?? 0) - erased }
+        func erase() async -> Bool {
+            while pending > 0 {
+                // We see a key before the app has typed it: let it land, then erase.
+                while lastKey.duration(to: .now) < .milliseconds(50) { try? await Task.sleep(for: .milliseconds(10)) }
+                guard await Paster.pressDelete(1, while: here, press: pressDelete) else { return false }
+                erased += 1
+            }
+            return here()
+        }
+        guard await erase() else { return nil }
+        if !SnippetText.questions(in: snippet.text).isEmpty {
+            var snippet = snippet
+            snippet.text = Self.adding(typedOn ?? "", to: snippet.text)
+            ask(snippet)
+            return nil
+        }
+        let saved = Paster.snapshot(board), clipboard = board.string(forType: .string) ?? ""
+        while true {
+            let filled = SnippetText.expand(Self.adding(typedOn ?? "", to: snippet.text), clipboard: clipboard)
+            let watch = ReadWatch()
+            Paster.put(filled.text, images: store.imageURLs(snippet), on: board, watch: watch)
+            let ours = board.changeCount
+            try? await Task.sleep(for: .milliseconds(40))
+            let more = pending > 0
+            guard await erase(), board.changeCount == ours else { Paster.restore(saved, to: board, ifStill: ours); return nil }
+            if more { continue } // typed on since: once more, with that in it
+            watch.armed = true
+            typedOn = nil // from here on, typing lands after the snippet by itself
+            pressPaste()
+            return (saved, ours, watch, filled.afterCursor)
+        }
+    }
+
+    /// `typed` where typing would go on: at {cursor}, else at the end.
+    private static func adding(_ typed: String, to text: String) -> String {
+        guard let cursor = text.range(of: "{cursor}") else { return text + typed }
+        return text.replacingCharacters(in: cursor, with: typed + "{cursor}")
     }
 }

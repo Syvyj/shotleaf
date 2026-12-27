@@ -192,3 +192,88 @@ struct LeftoverCompletionTests {
     }
 }
 
+
+/// A pretend text field in front: keys change `text`, nothing reaches the user's apps or clipboard.
+@MainActor
+private final class FakeField {
+    var text = "Hi "
+    var caretFromEnd = 0
+    let expander: SnippetExpander
+    let board = NSPasteboard(name: .init("shotleaf-expand-\(UUID())"))
+    var asked: Snippet?
+    private(set) var pastes = 0
+
+    init(_ snippet: String) {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json")
+        let store = SnippetStore(file: file)
+        store.snippets = [Snippet(title: "a", text: snippet, abbreviation: ";ad")]
+        try? FileManager.default.removeItem(at: file)
+        expander = SnippetExpander(store: store)
+        board.clearContents()
+        board.setString("mine", forType: .string)
+        expander.board = board
+        expander.frontApp = { 1 }
+        expander.ask = { [unowned self] in asked = $0 }
+        expander.pressDelete = { [unowned self] in if !text.isEmpty { text.removeLast() } }
+        expander.pressPaste = { [unowned self] in pastes += 1; text += board.string(forType: .string) ?? "" }
+        expander.pressLeft = { [unowned self] in caretFromEnd += $0 }
+    }
+
+    func type(_ chars: String) {
+        for c in chars { text.append(c); expander.type(String(c)) }
+    }
+
+    func settle(until done: () -> Bool) async {
+        for _ in 0..<300 where !done() { try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<100 where board.string(forType: .string) != "mine" { try? await Task.sleep(for: .milliseconds(30)) }
+    }
+}
+
+@Suite("Typing on right after an abbreviation")
+@MainActor
+struct TypingOnTests {
+    @Test("Every character typed on stays, after the snippet", arguments: [0, 30, 60, 75, 100])
+    func keepsTyping(_ pause: Int) async {
+        let field = FakeField("Main St 1")
+        defer { field.board.releaseGlobally() }
+        field.type(";ad")
+        try? await Task.sleep(for: .milliseconds(pause))
+        field.type(" x")
+        await field.settle { field.pastes > 0 }
+        #expect(field.text == "Hi Main St 1 x")
+        #expect(field.pastes == 1)
+        #expect(field.board.string(forType: .string) == "mine")
+    }
+
+    @Test("With {cursor}, what was typed on goes to the cursor")
+    func atCursor() async {
+        let field = FakeField("<b>{cursor}</b>")
+        defer { field.board.releaseGlobally() }
+        field.type(";ad")
+        field.type("x")
+        await field.settle { field.caretFromEnd > 0 }
+        #expect(field.text == "Hi <b>x</b>" && field.caretFromEnd == 4)
+    }
+
+    @Test("Typing after the paste leaves the caret alone")
+    func noLeftWhileTyping() async {
+        let field = FakeField("<b>{cursor}</b>")
+        defer { field.board.releaseGlobally() }
+        let paste = field.expander.pressPaste
+        field.expander.pressPaste = { paste(); field.type("x") }
+        field.type(";ad")
+        await field.settle { field.pastes > 0 }
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(field.text == "Hi <b></b>x" && field.caretFromEnd == 0)
+    }
+
+    @Test("A snippet with a question keeps it too, after its text")
+    func question() async {
+        let field = FakeField("Dear {?Name}")
+        defer { field.board.releaseGlobally() }
+        field.type(";ad")
+        field.type(",")
+        await field.settle { field.asked != nil }
+        #expect(field.text == "Hi " && field.asked?.text == "Dear {?Name},")
+    }
+}

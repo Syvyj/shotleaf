@@ -77,11 +77,12 @@ public actor ScreenRecorder {
         try addSegment()
     }
 
-    /// Stops and returns the finished file (the URL given to `start`).
-    public func stop() async throws -> URL {
+    /// Stops and returns the finished file (the URL given to `start`); the parts between
+    /// pauses, in order, if they can't be joined.
+    public func stop() async throws -> [URL] {
         guard let url else { throw AppError.missingContext(String(localized: "Not recording")) }
         let segments = await end()
-        return try await Self.join(segments, into: url)
+        return try await Self.joinOrParts(segments, into: url)
     }
 
     /// Stops and throws everything away: the segments and anything at the final URL.
@@ -114,6 +115,16 @@ public actor ScreenRecorder {
         try stream.addRecordingOutput(output)
         (self.output, self.finish) = (output, finish)
         segments.append(segment)
+    }
+
+    static func joinOrParts(_ segments: [URL], into url: URL) async throws -> [URL] {
+        do { return [try await join(segments, into: url)] } catch {
+            var parts: [URL] = []
+            for segment in segments where (try? await AVURLAsset(url: segment).loadTracks(withMediaType: .video).first) != nil { parts.append(segment) }
+            guard !parts.isEmpty else { throw error }
+            try? FileManager.default.removeItem(at: url) // half written
+            return parts
+        }
     }
 
     /// Joins `segments` back to back into `url` without re-encoding and deletes them.

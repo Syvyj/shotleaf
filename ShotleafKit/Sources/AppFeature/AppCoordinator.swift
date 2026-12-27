@@ -216,12 +216,12 @@ public final class AppCoordinator {
     @ObservationIgnored private var keeping: Task<Bool, Never>?
 
     private func saveRecording() async -> Bool {
-        var unsaved: URL?
-        recording.finished = { if RecordingModel.keep($0) == nil { unsaved = $0 } }
+        var unsaved: [URL] = []
+        recording.finished = { if RecordingModel.keep($0) == nil { unsaved.append($0) } }
         let done = await recording.finish()
         handleRecordings()
-        if let unsaved { await screenshots.showRecording(unsaved) }
-        return done && unsaved == nil
+        for url in unsaved { await screenshots.showRecording(url) }
+        return done && unsaved.isEmpty
     }
 
     /// A finished recording opens in its window; a failure is said in the usual one.
