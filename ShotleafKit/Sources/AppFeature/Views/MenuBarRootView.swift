@@ -2,6 +2,21 @@ import SwiftUI
 import AppKit
 import Core
 
+/// The menu bar icon, with a dot while an update waits in the menu.
+public struct MenuBarLabel: View {
+    private let coordinator: AppCoordinator
+    public init(coordinator: AppCoordinator) { self.coordinator = coordinator }
+
+    public var body: some View {
+        if let update = coordinator.update {
+            Image(nsImage: BrandMark.menuBarIconWithUpdate)
+                .accessibilityLabel(Text(verbatim: "Shotleaf. ") + Text("Update to Shotleaf \(update.version)…"))
+        } else {
+            Image(nsImage: BrandMark.menuBarIcon)
+        }
+    }
+}
+
 /// The menu bar menu: screenshots, text from a screenshot, settings, quit.
 public struct MenuBarRootView: View {
     @Bindable private var coordinator: AppCoordinator
@@ -65,6 +80,15 @@ public struct MenuBarRootView: View {
                 Button("Show in Finder") { coordinator.showRecentFolder() }
                 Button("Clear Recent Screenshots") { coordinator.clearRecentShots() }
                     .disabled(coordinator.recentShots.isEmpty)
+            }
+            if !coordinator.screenshots.recentRecordings.isEmpty {
+                Menu("Recent Recordings") {
+                    ForEach(coordinator.screenshots.recentRecordings, id: \.self) { url in
+                        Button(Self.recordingTitle(url)) { coordinator.openRecording(url) }
+                    }
+                    Divider()
+                    Text("Kept until Shotleaf restarts")
+                }
             }
             if !ShotLinks.links.active.isEmpty {
                 Menu("Screenshot Links") {
@@ -135,6 +159,12 @@ public struct MenuBarRootView: View {
     /// "14:05" today, "11 Oct 2026, 14:05" before, from the file's time-stamped name.
     static func recentTitle(_ url: URL) -> String {
         guard let date = ScreenshotWindows.recentName.date(from: url.deletingPathExtension().lastPathComponent) else { return url.lastPathComponent }
+        return date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
+    }
+
+    /// When it was recorded: "14:05", or with the day before today.
+    static func recordingTitle(_ url: URL) -> String {
+        guard let date = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate else { return url.lastPathComponent }
         return date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
     }
 

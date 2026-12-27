@@ -240,6 +240,12 @@ final class AnnotationDocument {
     private struct Snapshot {
         var items: [Annotation]
         var base: Base?
+        /// Only for the step that reopened a shot with its marks: other steps leave the backdrop and watermark alone.
+        var frame: Frame?
+    }
+    private struct Frame {
+        var backdrop: Backdrop?
+        var watermark: Watermark?
     }
 
     private(set) var items: [Annotation] = []
@@ -403,18 +409,39 @@ final class AnnotationDocument {
         base = Base(image: image, size: size, cutOut: cutOut)
     }
 
+    /// The marks kept with a recent shot. One undo step: ⌘Z gives the shot as it was taken.
+    func restore(_ saved: SavedMarks) {
+        pushUndo()
+        undoStack[undoStack.count - 1].frame = Frame(backdrop: backdrop, watermark: watermark)
+        items = saved.items
+        base = saved.base
+        backdrop = saved.backdrop
+        watermark = saved.watermark
+        selection = nil
+    }
+
     func undo() {
         guard let previous = undoStack.popLast() else { return }
-        redoStack.append(Snapshot(items: items, base: base))
-        (items, base) = (previous.items, previous.base)
+        redoStack.append(current(for: previous))
+        show(previous)
         dropStaleSelection()
     }
 
     func redo() {
         guard let next = redoStack.popLast() else { return }
-        undoStack.append(Snapshot(items: items, base: base))
-        (items, base) = (next.items, next.base)
+        undoStack.append(current(for: next))
+        show(next)
         dropStaleSelection()
+    }
+
+    /// What to go back to after stepping to `step`.
+    private func current(for step: Snapshot) -> Snapshot {
+        Snapshot(items: items, base: base, frame: step.frame.map { _ in Frame(backdrop: backdrop, watermark: watermark) })
+    }
+
+    private func show(_ step: Snapshot) {
+        (items, base) = (step.items, step.base)
+        if let frame = step.frame { (backdrop, watermark) = (frame.backdrop, frame.watermark) }
     }
 
     private func dropStaleSelection() {

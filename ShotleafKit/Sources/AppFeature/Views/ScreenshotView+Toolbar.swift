@@ -228,6 +228,11 @@ extension ScreenshotView {
     /// the field then), except esc, which always drops the text being typed.
     @ViewBuilder
     var keyboard: some View {
+        Button("") { setZoom(view.scale * 1.25) }.keyboardShortcut("=", modifiers: .command)
+        Button("") { setZoom(view.scale * 1.25) }.keyboardShortcut("+", modifiers: .command)
+        Button("") { setZoom(view.scale / 1.25) }.keyboardShortcut("-", modifiers: .command)
+        Button("") { look = .init() }.keyboardShortcut("0", modifiers: .command)
+        Button("") { setZoom(1) }.keyboardShortcut("1", modifiers: .command)
         if editingText || flyout == .watermark { // typing: the letters belong to the field
             Button("") { textDraft = nil; editingTextID = nil; doc.tool = nil; flyout = nil }
                 .keyboardShortcut(.cancelAction)

@@ -233,13 +233,16 @@ public final class AppCoordinator {
     /// A new shot: into the editor, or straight to the clipboard / a file
     /// (Settings → Screenshots). Kept for "Edit Last Screenshot" either way.
     func deliver(_ shot: ImagePayload) {
+        let before = recentShots.first
         recentShots = ScreenshotWindows.remember(shot)
+        // Not written (a full disk): the first one is still an older shot, not to be given these marks.
+        let kept = recentShots.first == before ? nil : recentShots.first
         shotsThisRun += 1
         SupportAsk.countShot()
         let entry = clipboard.addScreenshot(shot.data)
         let after = container.settings.afterCapture
         if after == .editor {
-            screenshots.show(shot, edited: entry.map { id in { [weak self] png in self?.clipboard.updateImage(id, png: png) } })
+            screenshots.show(shot, recent: kept, edited: entry.map { id in { [weak self] png in self?.clipboard.updateImage(id, png: png) } })
             return
         }
         Sound.shutter()
@@ -250,18 +253,25 @@ public final class AppCoordinator {
         SupportAsk.askIfDue()
     }
 
-    /// The last screenshot back in the editor (as it was taken).
+    /// The last screenshot back in the editor, with its marks (⌘Z: as it was taken).
     public func editLastScreenshot() {
         guard let last = recentShots.first else { NSSound.beep(); return }
         openRecent(last)
     }
 
+    /// Before quitting: marks in editors still open.
+    public func keepMarks() { screenshots.keepMarks() }
+
     /// The newest captures, newest first (for the menu).
     public internal(set) var recentShots: [URL] = ScreenshotWindows.recent()
 
     public func openRecent(_ url: URL) {
-        guard let shot = ScreenshotWindows.load(url) else { NSSound.beep(); return }
-        screenshots.show(shot, sound: false)
+        if !screenshots.openRecent(url) { NSSound.beep() }
+    }
+
+    /// A recording from this run of Shotleaf, back in its window.
+    public func openRecording(_ url: URL) {
+        Task { if await !screenshots.openRecording(url) { NSSound.beep() } }
     }
 
     /// Pictures from Finder (Open With), each in its own editor.

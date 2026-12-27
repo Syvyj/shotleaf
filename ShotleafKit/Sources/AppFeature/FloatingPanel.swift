@@ -12,6 +12,11 @@ final class FloatingPanel: NSPanel {
     /// `contentMinSize` (read by the resize grips) never reports less.
     var minimumSize: NSSize = .zero
 
+    /// The recent shot (or recording) in this window, if it is one.
+    var shot: URL?
+    /// Writes its marks beside that shot, if they changed.
+    var keepMarks: () -> Void = {}
+
     override var contentMinSize: NSSize {
         get {
             let system = super.contentMinSize

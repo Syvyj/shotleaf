@@ -279,8 +279,15 @@ enum AnnotationRenderer {
         ctx.scaleBy(x: zoom, y: zoom)
         ctx.translateBy(x: -r.midX, y: -r.midY)
         ctx.interpolationQuality = .high
-        drawUpright(image, in: CGRect(origin: .zero, size: imageSize), ctx: ctx)
-        drawEach(picture, image: image, imageSize: imageSize, in: ctx)
+        // Only what the loupe shows: drawing all of a long shot here made every frame take half a second.
+        let shown = r.insetBy(dx: r.width * (1 - 1 / zoom) / 2, dy: r.height * (1 - 1 / zoom) / 2)
+        let scale = CGFloat(image.width) / imageSize.width, down = CGFloat(image.height) / imageSize.height
+        let pixels = CGRect(x: shown.minX * scale, y: shown.minY * down, width: shown.width * scale, height: shown.height * down)
+            .insetBy(dx: -2, dy: -2).integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        if !pixels.isEmpty, let part = image.cropping(to: pixels) {
+            drawUpright(part, in: CGRect(x: pixels.minX / scale, y: pixels.minY / down, width: pixels.width / scale, height: pixels.height / down), ctx: ctx)
+        }
+        drawEach(picture.filter { $0.bounds.intersects(shown) }, image: image, imageSize: imageSize, in: ctx)
         ctx.restoreGState()
 
         ctx.saveGState()
@@ -369,7 +376,7 @@ enum AnnotationRenderer {
     }
 
     /// The screenshot with its marks, at the original pixel density. Canvas
-    /// area outside the image is filled with `canvas`.
+    /// area outside the image is filled with `canvas`. A window's clear corners stay clear unless a mark sticks out.
     static func export(_ image: CGImage, imageSize: CGSize, items: [Annotation], canvas: NSColor = .white,
                        watermark: Watermark? = nil) -> CGImage? {
         guard !items.isEmpty || watermark != nil else { return image }
@@ -381,8 +388,10 @@ enum AnnotationRenderer {
         ctx.translateBy(x: 0, y: CGFloat(ctx.height))
         ctx.scaleBy(x: scale, y: -scale)
         ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
-        ctx.setFillColor(canvas.cgColor)
-        ctx.fill(bounds)
+        if !CGRect(origin: .zero, size: imageSize).contains(bounds) {
+            ctx.setFillColor(canvas.cgColor)
+            ctx.fill(bounds)
+        }
         ctx.interpolationQuality = .high
         drawUpright(image, in: CGRect(origin: .zero, size: imageSize), ctx: ctx)
         draw(items, image: image, imageSize: imageSize, in: ctx, cropGuide: false)

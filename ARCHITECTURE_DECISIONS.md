@@ -480,3 +480,37 @@ Recordings, GIFs and compressed copies live in `TempFolder` and are removed at t
 window closes: the app a file was pasted into may read it late. A compressed copy on the pasteboard is a JPEG
 plus its file URL, marked as Shotleaf's own (`ClipboardHistory.ownType`) so the history doesn't store it again
 as a large PNG.
+
+## ADR-0073: Editor zoom; marks are measured in the shot's own points (2026-12-27)
+
+Marks used to be stored in the points of the shrunken preview, so on a 24 000 px shot they were exported about
+15 times too big. They are now in the shot's own points (pixels / screen scale), whatever the zoom. `EditorZoom`
+is pure geometry (scale, origin, limits); the view keeps only the zoom and the scroll position, and the limits are
+applied on reading, so a crop, an undo or a resized window can't leave the shot out of view. Hit areas and
+handles are measured on screen, line widths and text in the shot.
+
+A shot that would shrink more than twice opens by its short side, at most at 100 %, from the top; the rest open whole.
+
+No `NSScrollView`: the canvas also shows marks outside the shot, and its gestures, drag-out view and Live Text
+would all have to move into the document view. A local event monitor (`CanvasScroll`) takes the wheel and the
+pinch over the canvas instead. The canvas doesn't scroll by itself while a mark is being drawn.
+
+## ADR-0074: Marks are kept in a file beside each recent shot (2026-12-27)
+
+`Recent/<time>.png` stays the shot as taken; `Recent/<time>.marks` (JSON, `SavedMarks`) holds what was drawn on it,
+the picture after a crop or a removed background, the backdrop and the watermark. It is written when the editor
+closes, copies or saves, or Shotleaf quits, and only if something changed; it goes when the shot goes. It records the shot's size in
+points, so marks stay in place when it reopens on a screen of another density. Restoring is one undo step: ⌘Z gives
+the untouched shot, which is also the only way back from an applied crop.
+
+One editor per recent shot: opening it again brings its window forward, so two windows can't overwrite each other's marks.
+
+## ADR-0075: Window corners are cut out of the frozen screen (2026-12-27)
+
+A window picked with a click is still cropped from the frozen screen, so menus, tooltips and the moment itself are
+kept. macOS then gives the window alone (`SCContentFilter(desktopIndependentWindow:)`, no shadow), and only its
+transparency is used, only in the corners (`WindowShape`). No corner radius is guessed: it differs between macOS
+versions and apps. If the window is gone or was resized meanwhile, the plain crop is used. Exports keep the corners
+clear unless a mark sticks out of the shot (then the canvas is white); JPEG is always on white.
+
+Recent recordings are only listed: their files already stayed until the next launch (ADR-0072), so nothing new is kept.

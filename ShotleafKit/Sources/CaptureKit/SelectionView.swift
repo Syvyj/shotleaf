@@ -7,6 +7,8 @@ final class SelectionView: NSView {
     enum Outcome {
         /// View points; `scrolling`: film it while the user scrolls.
         case region(CGRect, scrolling: Bool)
+        /// A window clicked: its whole frame, which may reach past the screen.
+        case window(CGRect)
         case cancel
         case repeatLast
     }
@@ -96,7 +98,9 @@ final class SelectionView: NSView {
             finish(.region(selection, scrolling: scrolling))
         } else {
             // A click (no real drag): the window under the cursor, or the whole screen.
-            finish(.region(hoveredWindow?.intersection(bounds) ?? bounds, scrolling: scrolling))
+            if let hoveredWindow, !scrolling { finish(.window(hoveredWindow)) } else {
+                finish(.region(hoveredWindow?.intersection(bounds) ?? bounds, scrolling: scrolling))
+            }
         }
     }
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0
+
+- Zoom in the editor: pinch, ⌘+ and ⌘−, or ⌘ with the mouse wheel, up to 400%; two fingers or the wheel scroll. ⌘0 shows the whole shot, ⌘1 is 100%, and the button in the corner switches between them.
+- A long scrolling screenshot opens at a readable size, from its top. It used to be shrunk to the height of the screen.
+- Arrows, text and other marks keep their usual size on long and large shots. They used to come out many times bigger in the saved picture.
+- Edit Last Screenshot, and the recent shots in the menu, open with the marks you made, still editable. ⌘Z right after opening gives the shot as it was taken.
+- Recent Recordings in the menu: a recording whose window was closed can be opened again, until Shotleaf restarts.
+- The menu bar icon gets a dot when an update is out.
+- Blur: click a word to blur just that word.
+- A window captured with a click has clean, clear corners, without what was behind it. In a JPEG they are white.
+- The magnifier no longer slows the editor down on a long shot.
+
 ## 0.5.3
 
 - Recording with pauses: if the parts can't be joined into one video, each part is kept as its own video. They used to be lost at the next launch.

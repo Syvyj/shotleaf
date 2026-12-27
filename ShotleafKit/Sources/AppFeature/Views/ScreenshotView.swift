@@ -13,9 +13,13 @@ struct ScreenshotView: View {
     let image: NSImage
     let cgImage: CGImage
     let pixelSize: CGSize
+    /// The capture's own size, in points: what marks are measured in.
     let displaySize: CGSize
     let actions: ScreenshotActions
     @Bindable var doc: AnnotationDocument
+    /// The room a new window gives the shot (nil = its own size), and the zoom it opens at (nil = whole).
+    var openSize: CGSize?
+    var openZoom: CGFloat?
     @AppStorage(Self.closeAfterCopyKey) var closeAfterCopy = true
     static let closeAfterCopyKey = "closeAfterCopy"
 
@@ -27,6 +31,9 @@ struct ScreenshotView: View {
         case tap
     }
 
+    /// The zoom and place picked since the window opened.
+    @State var look: EditorZoom.Look?
+    @State var canvasSize = CGSize.zero
     @State var toast: String?
     @State var findingPrivate = false
     /// The first few times the editor opens: which keys do the main things.
@@ -67,7 +74,8 @@ struct ScreenshotView: View {
     // The picture marks are drawn on: the capture, or its applied crop.
     var pictureCG: CGImage { doc.base?.image ?? cgImage }
     var pictureSize: CGSize { doc.base?.size ?? displaySize }
-    var pictureNS: NSImage { doc.base.map { NSImage(cgImage: $0.image, size: $0.size) } ?? image }
+    /// Not a new NSImage each time: scrolling would hand the whole picture to the screen again.
+    var pictureView: Image { doc.base.map { Image(decorative: $0.image, scale: 1) } ?? Image(nsImage: image) }
     var picturePixels: CGSize { doc.base.map { CGSize(width: $0.image.width, height: $0.image.height) } ?? pixelSize }
 
     var body: some View {
@@ -77,13 +85,14 @@ struct ScreenshotView: View {
                 .overlay(alignment: .topTrailing) { privatePill }
                 .overlay(alignment: .topTrailing) { aspectPill }
                 .overlay(alignment: .bottom) { keysHintPill }
+                .overlay(alignment: .bottomTrailing) { zoomPill }
             toolbar.zIndex(1) // its tips show above, over the canvas
         }
         .onChange(of: doc.tool) { _, tool in
             if let tool, Self.shapeTools.contains(tool) { lastShape = tool }
         }
         .onChange(of: doc.base) { liveText = nil } // its text is for the old picture
-        .frame(minWidth: max(displaySize.width + 2 * Self.margin, Self.minContentWidth), maxWidth: .infinity,
+        .frame(minWidth: max((openSize ?? displaySize).width + 2 * Self.margin, Self.minContentWidth), maxWidth: .infinity,
                maxHeight: .infinity, alignment: .topLeading)
         .padding(14)
         .leafPanelChrome()
@@ -138,6 +147,16 @@ struct ScreenshotView: View {
         }
     }
 
+    /// How large the shot is shown; a click goes between the whole shot and 100%.
+    var zoomPill: some View {
+        Button(action: toggleZoom) {
+            Text(verbatim: "\(Int((view.scale * 100).rounded()))%").font(Leaf.font(12, .semibold)).monospacedDigit()
+        }
+        .buttonStyle(LeafButtonStyle())
+        .instantTip("Whole shot ⌘0 · 100% ⌘1", above: true, trailing: true)
+        .padding(12)
+    }
+
     /// Picks a proportion and trims the crop already drawn to it.
     func setCropAspect(_ choice: CropAspect) {
         cropAspect = choice
@@ -180,7 +199,7 @@ struct ScreenshotView: View {
             }
             .buttonStyle(LeafButtonStyle())
             .disabled(findingPrivate)
-            .instantTip("Faces, emails, phone numbers, card numbers and tokens")
+            .instantTip("Faces, emails, phone numbers, card numbers and tokens. Or click a word to blur just it", trailing: true)
             .padding(12)
         }
     }

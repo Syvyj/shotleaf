@@ -13,15 +13,16 @@ enum AnnotationEditing {
         case corner(Int) // 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left
     }
 
-    /// How close (in image points) a click must be to count as on a line/handle.
+    /// How close (in points on screen) a click must be to count as on a line/handle; the zoomed editor passes it in image points.
     static let tolerance: CGFloat = 8
 
     /// The topmost mark under `p`.
-    static func hit(_ items: [Annotation], at p: CGPoint) -> Annotation.ID? {
-        items.reversed().first { contains($0.kind, p) }?.id
+    static func hit(_ items: [Annotation], at p: CGPoint, tolerance: CGFloat = tolerance) -> Annotation.ID? {
+        // Zoomed in, a thick line is wider than the tolerance: all of it counts.
+        items.reversed().first { contains($0.kind, p, tolerance: max(tolerance, $0.lineWidth / 2)) }?.id
     }
 
-    static func contains(_ kind: Annotation.Kind, _ p: CGPoint) -> Bool {
+    static func contains(_ kind: Annotation.Kind, _ p: CGPoint, tolerance: CGFloat = tolerance) -> Bool {
         if case .crop(let r) = kind {
             // Only its border: the inside belongs to the marks and the shot.
             return r.insetBy(dx: -tolerance, dy: -tolerance).contains(p) && !r.insetBy(dx: tolerance, dy: tolerance).contains(p)
@@ -73,7 +74,7 @@ enum AnnotationEditing {
         }
     }
 
-    static func handle(of kind: Annotation.Kind, at p: CGPoint) -> Handle? {
+    static func handle(of kind: Annotation.Kind, at p: CGPoint, tolerance: CGFloat = tolerance) -> Handle? {
         handles(of: kind).first { hypot($0.1.x - p.x, $0.1.y - p.y) <= tolerance }?.0
     }
 

@@ -14,7 +14,7 @@ struct ShotleafApp: App {
         MenuBarExtra {
             MenuBarRootView(coordinator: delegate.coordinator)
         } label: {
-            Image(nsImage: BrandMark.menuBarIcon)
+            MenuBarLabel(coordinator: delegate.coordinator)
         }
 
         Settings {
@@ -76,6 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         return .terminateLater
     }
+
+    func applicationWillTerminate(_ notification: Notification) { coordinator.keepMarks() }
 
     /// Clicking the Dock icon (when shown) opens Settings — there's no main window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

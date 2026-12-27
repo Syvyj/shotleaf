@@ -6,9 +6,13 @@ import UniformTypeIdentifiers
 
 /// Opens screenshot preview windows and pinned screenshots. Each capture gets
 /// its own window, so several can be open (and pinned) at once.
-@MainActor
+@MainActor @Observable
 final class ScreenshotWindows {
     private(set) var open: [ObjectIdentifier: FloatingPanel] = [:] // internal for tests
+    /// Recordings made since Shotleaf started, newest first; the next launch clears the files (`TempFolder`).
+    var recentRecordings: [URL] = []
+    /// Being opened from the menu right now.
+    @ObservationIgnored var openingRecordings: Set<URL> = []
     /// "To Snippets": keeps a PNG as a snippet; the folder's name, if it went into one.
     var toSnippets: (Data) -> String? = { _ in nil }
     /// The last window closed and none came back (a pinned one replaces its editor).
@@ -16,19 +20,31 @@ final class ScreenshotWindows {
 
     /// `edited` gets the shot as marked up — on copy and when the window closes —
     /// so its clipboard-history entry shows what was actually made.
-    func show(_ payload: ImagePayload, sound: Bool = true, edited: ((Data) -> Void)? = nil) {
+    /// `recent`: the shot's file among the recent ones; its marks are kept beside it, and come back.
+    func show(_ payload: ImagePayload, sound: Bool = true, recent: URL? = nil, edited: ((Data) -> Void)? = nil) {
         guard let image = NSImage(data: payload.data) else { return }
         if sound { Sound.shutter() }
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        let scale = screen?.backingScaleFactor ?? 2
         let pixels = CGSize(width: payload.width, height: payload.height)
+        let saved = recent.flatMap(SavedMarks.beside)
+        let scale = saved.map { pixels.width / max($0.size.width, 1) } ?? screen?.backingScaleFactor ?? 2
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1200, height: 800)
         // Leave room for the header, toolbar and hints around the image.
         let margin = 2 * ScreenshotView.margin
         let room = CGSize(width: visible.width - 80 - margin, height: visible.height - Self.chromeHeight - margin)
-        let display = Self.fit(points: CGSize(width: pixels.width / scale, height: pixels.height / scale), in: room)
+        // Marks are in the shot's own points, so they export at the same size however it's zoomed.
+        let display = saved?.size ?? CGSize(width: (pixels.width / scale).rounded(), height: (pixels.height / scale).rounded())
         guard let cgImage = NSBitmapImageRep(data: payload.data)?.cgImage else { return }
         let doc = AnnotationDocument()
+        if let saved { doc.restore(saved) }
+        let opening = EditorZoom.opening(doc.base?.size ?? display, room: room)
+        var kept = (doc.items, doc.base, doc.backdrop, doc.watermark)
+        /// Keeps the marks for the next "Edit Last Screenshot", if they changed.
+        let keep: () -> Void = {
+            let now = (doc.items, doc.base, doc.backdrop, doc.watermark)
+            guard let recent, now != kept else { return }
+            if SavedMarks(doc, size: display).write(beside: recent) { kept = now }
+        }
 
         /// The shot with its marks (or the untouched original), as PNG.
         /// nil (said in an alert) if the marks couldn't be drawn.
@@ -43,15 +59,16 @@ final class ScreenshotWindows {
             guard let edited, let png = Self.render(payload.data, cgImage, size: display, doc: doc) else { return }
             if png != payload.data { edited(png) }
         }
-        let close: () -> Void = { [weak self] in report(); self?.close(panel) }
+        let close: () -> Void = { [weak self] in keep(); report(); self?.close(panel) }
         let actions = ScreenshotActions(
             copy: {
                 guard let png = result() else { return false }
                 Self.copy(png, own: edited != nil) // already in the history: no second entry
                 if png != payload.data { edited?(png) }
+                keep()
                 return true
             },
-            save: { result().flatMap { Self.save($0, scale: scale) } },
+            save: { keep(); return result().flatMap { Self.save($0, scale: scale) } },
             pin: { [weak self] in
                 guard let png = result(), let pinned = NSImage(data: png), let rep = NSBitmapImageRep(data: png) else { return }
                 close()
@@ -102,11 +119,31 @@ final class ScreenshotWindows {
                 return toSnippets(png).map { String(localized: "Saved to “\($0)”") } ?? String(localized: "Saved as a snippet")
             }
         )
-        let width = max(display.width + margin, ScreenshotView.minContentWidth) + 28
-        panel = Self.makePanel(ScreenshotView(image: image, cgImage: cgImage, pixelSize: pixels, displaySize: display, actions: actions, doc: doc),
+        let width = max(opening.size.width + margin, ScreenshotView.minContentWidth) + 28
+        panel = Self.makePanel(ScreenshotView(image: image, cgImage: cgImage, pixelSize: pixels, displaySize: display, actions: actions, doc: doc,
+                                         openSize: opening.size, openZoom: opening.zoom),
                           proposedWidth: width, resizable: true)
+        panel.shot = recent
+        panel.keepMarks = keep
         panel.setFrameOrigin(Self.placed(panel.frame.size, centeredIn: visible))
         present(panel)
+    }
+
+    /// A recent shot, with the marks made on it; if it's open already, its window. False: its file is gone.
+    @discardableResult
+    func openRecent(_ url: URL) -> Bool {
+        if let panel = open.values.first(where: { $0.shot == url }) {
+            panel.makeKeyAndOrderFront(nil)
+            return true
+        }
+        guard let shot = Self.load(url) else { return false }
+        show(shot, sound: false, recent: url)
+        return true
+    }
+
+    /// Before quitting: open editors keep their marks too.
+    func keepMarks() {
+        for panel in open.values { panel.keepMarks() }
     }
 
     /// The edits couldn't be drawn (out of memory).
@@ -298,7 +335,9 @@ final class ScreenshotWindows {
             pdf.closePDF()
         } else {
             guard let destination = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil) else { return nil }
-            CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+            // JPEG has no transparency: a window's clear corners go white, not black.
+            let flat = type == .jpeg ? SmallFile.flattened(image, scale: 1) ?? image : image
+            CGImageDestinationAddImage(destination, flat, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
             guard CGImageDestinationFinalize(destination) else { return nil }
         }
         return out as Data
@@ -397,7 +436,10 @@ final class ScreenshotWindows {
             SaveError.show(error, saving: String(localized: "the screenshot"))
         }
         let all = recent(in: folder, limit: .max)
-        for old in all.dropFirst(recentLimit) { try? FileManager.default.removeItem(at: old) }
+        for old in all.dropFirst(recentLimit) {
+            try? FileManager.default.removeItem(at: old)
+            try? FileManager.default.removeItem(at: SavedMarks.file(beside: old))
+        }
         return Array(all.prefix(recentLimit))
     }
 

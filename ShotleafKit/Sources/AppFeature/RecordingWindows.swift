@@ -105,6 +105,7 @@ extension ScreenshotWindows {
     /// The window after a recording stops: preview, trim, copy, drag, save, GIF, fit under a size.
     @discardableResult
     func showRecording(_ url: URL) async -> RecordingModel {
+        if !recentRecordings.contains(url) { recentRecordings.insert(url, at: 0) }
         let stored = Self.settings.smallVideoLimit
         let model = RecordingModel(original: url, limit: stored == 0 ? nil : RecordingModel.limits.contains(stored) ? stored : 8_000_000)
         await model.load()
@@ -116,8 +117,25 @@ extension ScreenshotWindows {
         var panel: FloatingPanel!
         let view = RecordingView(model: model, videoSize: video) { [weak self] in self?.close(panel) }
         panel = Self.makePanel(view, proposedWidth: max(video.width, RecordingView.minWidth) + 28)
+        panel.shot = url
         panel.setFrameOrigin(Self.placed(panel.frame.size, centeredIn: visible))
         present(panel)
         return model
+    }
+
+    /// From the menu: its window, or a new one. False: the file is gone (macOS clears old temporary files).
+    func openRecording(_ url: URL) async -> Bool {
+        if let panel = open.values.first(where: { $0.shot == url }) {
+            panel.makeKeyAndOrderFront(nil)
+            return true
+        }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            recentRecordings.removeAll { $0 == url }
+            return false
+        }
+        guard openingRecordings.insert(url).inserted else { return true }
+        defer { openingRecordings.remove(url) }
+        await showRecording(url)
+        return true
     }
 }

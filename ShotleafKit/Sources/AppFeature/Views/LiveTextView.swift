@@ -6,16 +6,26 @@ import VisionKit
 struct LiveTextView: NSViewRepresentable {
     let overlay: ImageAnalysisOverlayView
     let image: CGImage
+    /// Where the shot is on the canvas, which this view fills.
+    let frame: CGRect
 
-    func makeNSView(context: Context) -> ImageAnalysisOverlayView {
+    /// As big as the canvas, so a scrolled shot's overlay can't take the clicks meant for the toolbars.
+    final class Box: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    func makeNSView(context: Context) -> Box {
+        let box = Box()
+        box.clipsToBounds = true
+        box.addSubview(overlay)
         overlay.preferredInteractionTypes = .textSelection
         let image = image
         Task { @MainActor [overlay] in
             overlay.analysis = try? await ImageAnalyzer().analyze(image, orientation: .up, configuration: .init(.text))
             overlay.selectableItemsHighlighted = true
         }
-        return overlay
+        return box
     }
 
-    func updateNSView(_ nsView: ImageAnalysisOverlayView, context: Context) {}
+    func updateNSView(_ box: Box, context: Context) { overlay.frame = frame }
 }

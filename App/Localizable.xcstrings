@@ -4559,16 +4559,6 @@
         }
       }
     },
-    "Faces, emails, phone numbers, card numbers and tokens": {
-      "localizations": {
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Обличчя, пошти, телефони, номери карток і токени"
-          }
-        }
-      }
-    },
     "Nothing private found": {
       "localizations": {
         "uk": {
@@ -5225,6 +5215,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Закрити стару"
+          }
+        }
+      }
+    },
+    "Whole shot ⌘0 · 100% ⌘1": {
+      "localizations": {
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Весь знімок ⌘0 · 100% ⌘1"
+          }
+        }
+      }
+    },
+    "Recent Recordings": {
+      "localizations": {
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Останні записи"
+          }
+        }
+      }
+    },
+    "Kept until Shotleaf restarts": {
+      "localizations": {
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зберігаються до перезапуску Shotleaf"
+          }
+        }
+      }
+    },
+    "No text here. Drag to blur an area": {
+      "localizations": {
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тут немає тексту. Обведи ділянку, щоб розмити її"
+          }
+        }
+      }
+    },
+    "Faces, emails, phone numbers, card numbers and tokens. Or click a word to blur just it": {
+      "localizations": {
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обличчя, пошта, телефони, номери карток і токени. Або клацни слово, щоб розмити лише його"
           }
         }
       }

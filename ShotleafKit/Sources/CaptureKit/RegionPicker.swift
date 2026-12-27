@@ -40,10 +40,16 @@ final class RegionPicker {
         let rect: CGRect
         /// The user asked for a scrolling screenshot of it (S in the picker).
         let scrolling: Bool
+        /// The window clicked (not an area drawn), and its frame in the same points.
+        var window: (id: CGWindowID, frame: CGRect)?
         fileprivate let frozen: Frozen
 
-        /// The region from the frozen screen.
-        func image() throws -> CGImage { try RegionPicker.crop(frozen, rect).get() }
+        /// The region from the frozen screen; a window without what shows behind its round corners.
+        func image() async throws -> CGImage {
+            let picture = try RegionPicker.crop(frozen, rect).get()
+            guard let window else { return picture }
+            return await WindowShape.cut(picture, rect: rect, window: window.id, frame: window.frame, scale: screen.backingScaleFactor)
+        }
     }
 
     /// The chosen region as a picture.
@@ -59,11 +65,11 @@ final class RegionPicker {
         defer { picking = false }
         let frozen = try await freeze()
         guard !frozen.isEmpty else { throw AppError.missingContext(String(localized: "No screen to capture")) }
-        let windowFrames = Self.onScreenWindowFrames()
+        let onScreen = Self.onScreenWindows()
 
         return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
-            show(frozen, windowFrames: windowFrames, allowScrolling: allowScrolling)
+            show(frozen, onScreen: onScreen, allowScrolling: allowScrolling)
         }
     }
 
@@ -106,37 +112,38 @@ final class RegionPicker {
     }
 
     /// Normal app windows, front to back, in CG-global coordinates.
-    private static func onScreenWindowFrames() -> [CGRect] {
+    private static func onScreenWindows() -> [(id: CGWindowID, frame: CGRect)] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return [] }
         return list.compactMap { info in
             guard (info[kCGWindowLayer as String] as? Int) == 0,
                   (info[kCGWindowOwnerPID as String] as? Int32) != getpid(),
+                  let id = info[kCGWindowNumber as String] as? CGWindowID,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds),
                   rect.width >= 40, rect.height >= 40
             else { return nil }
-            return rect
+            return (id, rect)
         }
     }
 
     // MARK: Overlay
 
-    private func show(_ frozen: [Frozen], windowFrames: [CGRect], allowScrolling: Bool) {
+    private func show(_ frozen: [Frozen], onScreen: [(id: CGWindowID, frame: CGRect)], allowScrolling: Bool) {
         for item in frozen {
             let size = item.screen.frame.size
-            let local = windowFrames
-                .filter { $0.intersects(item.globalFrame) }
-                .map { CaptureGeometry.viewRect(fromGlobal: $0, screen: item.globalFrame) }
+            let local = onScreen
+                .filter { $0.frame.intersects(item.globalFrame) }
+                .map { (id: $0.id, frame: CaptureGeometry.viewRect(fromGlobal: $0.frame, screen: item.globalFrame)) }
             let view = SelectionView(
                 frame: CGRect(origin: .zero, size: size),
                 image: item.image,
                 scale: item.screen.backingScaleFactor,
-                windows: local,
+                windows: local.map(\.frame),
                 canRepeat: last != nil,
                 allowScrolling: allowScrolling
             ) { [weak self] outcome in
-                self?.complete(outcome, on: item, frozen: frozen)
+                self?.complete(outcome, on: item, windows: local, frozen: frozen)
             }
             let window = OverlayWindow(
                 contentRect: item.screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
@@ -164,7 +171,7 @@ final class RegionPicker {
         NSCursor.crosshair.set()
     }
 
-    private func complete(_ outcome: SelectionView.Outcome, on item: Frozen, frozen: [Frozen]) {
+    private func complete(_ outcome: SelectionView.Outcome, on item: Frozen, windows local: [(id: CGWindowID, frame: CGRect)], frozen: [Frozen]) {
         let result: Result<Picked, Error>
         switch outcome {
         case .cancel:
@@ -172,6 +179,11 @@ final class RegionPicker {
         case .region(let rect, let scrolling):
             last = (item.displayID, rect)
             result = .success(Picked(screen: item.screen, displayID: item.displayID, rect: rect, scrolling: scrolling, frozen: item))
+        case .window(let frame):
+            let rect = frame.intersection(CGRect(origin: .zero, size: item.screen.frame.size))
+            last = (item.displayID, rect)
+            result = .success(Picked(screen: item.screen, displayID: item.displayID, rect: rect, scrolling: false,
+                                     window: local.first { $0.frame == frame }, frozen: item))
         case .repeatLast:
             if let last, let target = frozen.first(where: { $0.displayID == last.displayID }) {
                 result = .success(Picked(screen: target.screen, displayID: target.displayID, rect: last.rect, scrolling: false, frozen: target))

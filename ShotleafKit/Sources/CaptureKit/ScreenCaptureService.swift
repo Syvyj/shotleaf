@@ -16,7 +16,7 @@ public struct ScreenCaptureService: CaptureService {
             throw AppError.permissionDenied("Screen Recording")
         }
         let area = try await RegionPicker.shared.pickArea()
-        let image = area.scrolling ? try await ScrollCapture.shared.film(area) : try area.image()
+        let image = area.scrolling ? try await ScrollCapture.shared.film(area) : try await area.image()
         return try Self.payload(png: Self.png(image))
     }
 

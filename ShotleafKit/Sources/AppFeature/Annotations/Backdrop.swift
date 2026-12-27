@@ -7,8 +7,8 @@ import CoreImage
 
 /// "Фон": the result laid on a gradient or a color, with room around it,
 /// rounded corners and a soft shadow — for posts and docs.
-struct Backdrop: Equatable {
-    enum Fill: Hashable {
+struct Backdrop: Codable, Equatable {
+    enum Fill: Codable, Hashable {
         case gradient(Int)
         case solid(Int)
     }

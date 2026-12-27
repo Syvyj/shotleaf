@@ -88,7 +88,7 @@ public enum SmallFile {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
-    private nonisolated static func flattened(_ image: CGImage, scale: CGFloat) -> CGImage? {
+    nonisolated static func flattened(_ image: CGImage, scale: CGFloat) -> CGImage? {
         let w = max(1, Int((CGFloat(image.width) * scale).rounded())), h = max(1, Int((CGFloat(image.height) * scale).rounded()))
         guard let ctx = CGContext.sRGB(width: w, height: h, alpha: .noneSkipLast)
         else { return nil }
