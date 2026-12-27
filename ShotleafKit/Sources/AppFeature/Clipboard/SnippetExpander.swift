@@ -15,6 +15,8 @@ final class SnippetExpander {
     /// still matches (it comes out as "ьфшд" in `typed`).
     private var keys = ""
     private var monitors: [Any] = []
+    /// Clicks, arrows, Tab, shortcuts so far: one during an expansion may have moved the caret.
+    private var moves = 0
 
     init(store: SnippetStore) { self.store = store }
 
@@ -24,7 +26,7 @@ final class SnippetExpander {
             MainActor.assumeIsolated { self?.key(event) }
         }) { monitors.append(keys) }
         if let clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
-            MainActor.assumeIsolated { self?.reset() } // the caret may have moved
+            MainActor.assumeIsolated { self?.moved() } // the caret may have moved
         }) { monitors.append(clicks) }
     }
 
@@ -38,17 +40,19 @@ final class SnippetExpander {
         if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == Paster.marker { return } // our own keys
         let mods = event.modifierFlags.intersection([.command, .control, .option])
         switch Int(event.keyCode) {
-        case 51: typed = String(typed.dropLast()); keys = String(keys.dropLast()); return // ⌫
-        case 36, 76, 48, 53, 123, 124, 125, 126, 115, 116, 119, 121: reset(); return // ↩ Tab esc arrows Home/End/PgUp/PgDn
+        case 51: moves += 1; typed = String(typed.dropLast()); keys = String(keys.dropLast()); return // ⌫
+        case 36, 76, 48, 53, 123, 124, 125, 126, 115, 116, 119, 121: moved(); return // ↩ Tab esc arrows Home/End/PgUp/PgDn
         default: break
         }
-        guard mods.subtracting(.option).isEmpty, let chars = event.characters, !chars.isEmpty else { reset(); return }
+        guard mods.subtracting(.option).isEmpty, let chars = event.characters, !chars.isEmpty else { moved(); return }
         typed = String((typed + chars).suffix(64))
         keys = String((keys + (Self.latin(event) ?? chars)).suffix(64))
         guard let snippet = Self.match(typed, in: store.snippets) ?? Self.match(keys, in: store.snippets) else { return }
         reset()
         expand(snippet)
     }
+
+    private func moved() { moves += 1; reset() }
 
     private func reset() { typed = ""; keys = "" }
 
@@ -80,26 +84,31 @@ final class SnippetExpander {
     }
 
     private func expand(_ snippet: Snippet) {
-        let saved = Paster.snapshot()
-        let filled = SnippetText.expand(snippet.text, clipboard: NSPasteboard.general.string(forType: .string) ?? "")
+        let app = NSWorkspace.shared.frontmostApplication?.processIdentifier, moves = moves
+        // Still where the abbreviation was typed? Else nothing is deleted or pasted.
+        let here = { [weak self] in NSWorkspace.shared.frontmostApplication?.processIdentifier == app && self?.moves == moves }
         let asks = !SnippetText.questions(in: snippet.text).isEmpty
         Task {
             // We see the abbreviation's last key before the app has typed it: let it land, then erase.
             try? await Task.sleep(for: .milliseconds(50))
-            await Paster.pressDelete(snippet.abbreviation.count)
+            guard await Paster.pressDelete(snippet.abbreviation.count, while: here), here() else { return }
             if asks { ask(snippet); return }
+            let saved = Paster.snapshot()
+            let filled = SnippetText.expand(snippet.text, clipboard: NSPasteboard.general.string(forType: .string) ?? "")
             let watch = ReadWatch()
             Paster.put(filled.text, images: store.imageURLs(snippet), watch: watch)
+            let ours = NSPasteboard.general.changeCount
             try? await Task.sleep(for: .milliseconds(40))
+            guard here(), NSPasteboard.general.changeCount == ours else { Paster.restore(saved, ifStill: ours); return }
             watch.armed = true
             Paster.pressCommandV()
             if filled.afterCursor > 0 {
                 try? await Task.sleep(for: .milliseconds(120))
-                Paster.pressLeft(filled.afterCursor)
+                if here() { Paster.pressLeft(filled.afterCursor) }
             }
             // The old clipboard comes back once the app has taken the snippet (a slow app gets up to 2 s).
             await watch.waitForRead(upTo: .seconds(2))
-            Paster.restore(saved)
+            Paster.restore(saved, ifStill: ours)
         }
     }
 }

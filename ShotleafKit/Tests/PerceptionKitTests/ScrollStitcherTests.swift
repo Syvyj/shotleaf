@@ -84,6 +84,29 @@ struct ScrollStitcherTests {
         #expect(s.stitchedHeight == 200)
     }
 
+    @Test("After a jump, scrolling on adds nothing; back at the last good place it goes on without a gap")
+    func recovers() {
+        let page = Self.page(height: 1000)
+        var s = ScrollStitcher(width: 60, height: 200)
+        _ = s.add(Self.window(page, at: 0, height: 200))
+        _ = s.add(Self.window(page, at: 50, height: 200))
+        #expect(s.add(Self.window(page, at: 600, height: 200)) == .lost)
+        #expect(s.add(Self.window(page, at: 640, height: 200)) == .lost)
+        #expect(s.add(Self.window(page, at: 120, height: 200)) == .added(rows: 70))
+        let same = s.pixels == Array(page[0 ..< 320 * 60 * 4])
+        #expect(same)
+    }
+
+    @Test("An empty frame (a page still loading) doesn't lose the last good place")
+    func blankFrame() {
+        let page = Self.page(height: 1000)
+        var s = ScrollStitcher(width: 60, height: 200)
+        _ = s.add(Self.window(page, at: 0, height: 200))
+        _ = s.add(Self.window(page, at: 50, height: 200))
+        _ = s.add([UInt8](repeating: 255, count: 60 * 200 * 4))
+        #expect(s.add(Self.window(page, at: 120, height: 200)) == .added(rows: 70))
+    }
+
     @Test("Stops at the height limit")
     func full() {
         let page = Self.page(height: 1000)

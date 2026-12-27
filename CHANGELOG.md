@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.2
+
+- Quitting, updating or restarting while recording saves the recording to the screenshots folder. It used to be lost.
+- Watermark Photos and saving a snippets folder no longer replace files that are already there, or one photo with another of the same name: the new one becomes "photo 2.jpg".
+- If a screenshot's edits can't be drawn (not enough memory), Shotleaf says so and copies nothing. It used to hand out the original, without the blur.
+- Clipboard history: a card number or an access key inside a longer text ("Authorization: Bearer …", a line of a settings file) is now treated like one copied alone: kept for a minute, in memory only.
+- Snippets: if you switch apps, click or move the caret while a snippet is being typed out, it stops instead of landing in the wrong place. Something you copy right after isn't replaced by the older clipboard.
+- Opening a newer Shotleaf while an older copy is running offers to quit the old one. It used to just not open.
+- Scrolling screenshot: after "Too fast", it goes on only from where it lost the page, so nothing is missing in the middle.
+- Compressing a photo from a phone keeps it upright.
+- An entry picked from Clipboard History in the menu bar is pasted right away, also before the clipboard panel was ever opened.
+- Two quick presses of a screenshot shortcut no longer open two pickers on top of each other.
+
 ## 0.5.1
 
 - Screenshots pasted into web apps such as ChatGPT or Claude no longer look washed out. A shot taken on an external monitor carried that monitor's colour profile, which macOS understands and websites ignore; screenshots are now always sRGB. Shots with edits, a backdrop or a watermark were already fine, which is why it happened only sometimes.

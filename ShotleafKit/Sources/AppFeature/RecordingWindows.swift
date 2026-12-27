@@ -63,8 +63,11 @@ final class RecordingModel {
 
     /// Into the screenshots folder from Settings, named like a screenshot; nil if it couldn't be written (said in an alert).
     func save() async throws -> URL? {
-        let file = try await current()
-        let folder = ScreenshotWindows.saveFolder
+        Self.keep(try await current())
+    }
+
+    /// Copies `file` into `folder` (the screenshots folder from Settings) under a name that isn't taken.
+    static func keep(_ file: URL, in folder: URL = ScreenshotWindows.saveFolder) -> URL? {
         let name = (ScreenshotWindows.fileName(Date(), template: ScreenshotWindows.settings.fileNameTemplate) as NSString).deletingPathExtension
         let url = ScreenshotWindows.unused(folder.appendingPathComponent(name).appendingPathExtension(file.pathExtension))
         do {

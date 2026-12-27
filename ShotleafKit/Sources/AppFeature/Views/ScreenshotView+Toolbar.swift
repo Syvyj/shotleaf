@@ -36,8 +36,7 @@ extension ScreenshotView {
                     flyoutCard(above: true) {
                         Button {
                             flyout = nil
-                            let folder = actions.toSnippets()
-                            flash(folder.map { String(localized: "Saved to “\($0)”") } ?? String(localized: "Saved as a snippet"))
+                            if let saved = actions.toSnippets() { flash(saved) }
                         } label: {
                             Text("To Snippets").font(Leaf.font(13, .medium))
                                 .padding(.horizontal, 8).padding(.vertical, 4)
@@ -241,7 +240,7 @@ extension ScreenshotView {
                 else { actions.close() }
             }
             .keyboardShortcut(.cancelAction)
-            Button("") { copy(); actions.close() }
+            Button("") { if copy() { actions.close() } }
                 .keyboardShortcut(.defaultAction)
             Button("") { if let id = doc.selection { doc.remove(id) } }
                 .keyboardShortcut(.delete, modifiers: [])
@@ -260,15 +259,22 @@ extension ScreenshotView {
     }
 
     /// The image — or, in Live Text mode, the selected text (all of it when
-    /// nothing is selected).
-    func copy() {
-        guard let liveText else { actions.copy(); flash("Copied"); closeAfterCopying(); return }
+    /// nothing is selected). False if there was no picture to copy: the window stays, with the edits.
+    @discardableResult
+    func copy() -> Bool {
+        guard let liveText else {
+            guard actions.copy() else { return false }
+            flash("Copied")
+            closeAfterCopying()
+            return true
+        }
         let text = liveText.selectedText.isEmpty ? liveText.analysis?.transcript ?? "" : liveText.selectedText
-        guard !text.isEmpty else { flash("No text found"); return }
+        guard !text.isEmpty else { flash("No text found"); return true }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         flash(liveText.selectedText.isEmpty ? "Copied all text" : "Copied")
         closeAfterCopying()
+        return true
     }
 
     /// The job is done once it's copied (Settings → Screenshots can keep the window open).

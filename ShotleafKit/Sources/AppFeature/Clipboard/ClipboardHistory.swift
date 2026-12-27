@@ -76,7 +76,7 @@ final class ClipboardHistory {
     /// transient, Shotleaf's own writes and, given the text, a card number or a token.
     static func isPrivate(_ board: NSPasteboard, text: String? = nil) -> Bool {
         if (board.types ?? []).contains(where: skipTypes.contains) { return true }
-        return text.map { looksSensitive($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? false
+        return text.map(holdsSecret) ?? false
     }
 
     let folder: URL
@@ -151,7 +151,7 @@ final class ClipboardHistory {
             let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
             var item = ClipItem(kind: kind(of: trimmed), text: string)
             item.rtf = board.data(forType: .rtf).flatMap { $0.count <= maxBytes ? $0 : nil } // too big: kept as plain text
-            item.sensitive = looksSensitive(trimmed)
+            item.sensitive = holdsSecret(trimmed)
             return (item, nil)
         }
         if let data = board.data(forType: .png) ?? board.data(forType: .tiff),
@@ -195,6 +195,28 @@ final class ClipboardHistory {
             || text.wholeMatch(of: /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/) != nil // JWT
             || text.wholeMatch(of: /(AKIA|ASIA)[0-9A-Z]{16}/) != nil                          // AWS access key
     }
+
+    /// A copied text that is, or has in it, a card number or a key.
+    nonisolated static func holdsSecret(_ text: String) -> Bool {
+        if looksSensitive(text.trimmingCharacters(in: .whitespacesAndNewlines)) { return true }
+        let all = NSRange(text.startIndex..., in: text)
+        if keys.firstMatch(in: text, range: all) != nil { return true }
+        return cards.matches(in: text, range: all).contains { Range($0.range, in: text).map { looksSensitive(String(text[$0])) } ?? false }
+    }
+
+    /// Only well-known shapes: any long token would also take commit hashes and IDs out of the history.
+    /// Look-aheads are bounded: an open one rescans the rest of the text at every "sk-" (minutes on a big copy).
+    private nonisolated static let keys = try! NSRegularExpression(pattern: [
+        #"(?<![A-Za-z0-9_])(?:"#,
+        #"sk-(?=[A-Za-z_-]{0,64}[0-9])[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}"#,
+        #"|xox[abeoprs]-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{30,}|(?:AKIA|ASIA)[0-9A-Z]{16}(?![0-9A-Za-z])"#,
+        #"|eyJ[A-Za-z0-9_-]{8,300}\.[A-Za-z0-9_-]{8,}\."#,
+        #"|(?i:bearer)\s{1,4}(?=[A-Za-z._~+/=-]{0,64}[0-9])[A-Za-z0-9._~+/=-]{20,})"#,
+        #"|-----BEGIN [A-Z ]*PRIVATE KEY-----"#,
+    ].joined())
+    /// 16 digits (or 15 for American Express), together or in the card's groups; not a part of a longer number (an IBAN).
+    private nonisolated static let cards = try! NSRegularExpression(pattern:
+        #"(?<![0-9A-Za-z])(?<![0-9][ -])(?:[2-6][0-9]{3}([ -]?)[0-9]{4}\1[0-9]{4}\1[0-9]{4}|3[47][0-9]{2}([ -]?)[0-9]{6}\2[0-9]{5})(?![0-9])"#)
 
     func add(_ item: ClipItem, png: Data? = nil) {
         var item = item

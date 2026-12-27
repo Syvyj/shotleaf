@@ -42,13 +42,19 @@ extension AppCoordinator {
         NSApp.activate(ignoringOtherApps: true)
         if !confirmed {
             guard Ask.show(String(localized: "Update to Shotleaf \(release.version)?"),
-                String(localized: "Shotleaf downloads it, checks it and restarts in a few seconds. Open screenshots close, so copy or save what you need first."),
+                String(localized: "Shotleaf downloads it, checks it and restarts in a few seconds. Open screenshots and recordings close, so copy or save what you need first."),
                 buttons: [String(localized: "Update"), String(localized: "Later")]) else { return }
         }
         updating = true
         Task {
             do {
-                Updates.swapAndRelaunch(try await Updates.prepare(release))
+                let staged = try await Updates.prepare(release)
+                guard await keepRecording() else {
+                    try? FileManager.default.removeItem(at: staged)
+                    updating = false
+                    return
+                }
+                Updates.swapAndRelaunch(staged)
             } catch {
                 updating = false
                 Self.log.error("update failed: \(error.localizedDescription, privacy: .public)")

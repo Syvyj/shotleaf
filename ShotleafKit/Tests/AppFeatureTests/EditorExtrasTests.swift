@@ -139,7 +139,7 @@ struct EditorExtrasTests {
         let id = doc.add(.crop(CGRect(x: 10, y: 10, width: 400, height: 400)))
         let view = ScreenshotView(image: NSImage(size: CGSize(width: 500, height: 500)), cgImage: blank(500, 500),
                                   pixelSize: CGSize(width: 500, height: 500), displaySize: CGSize(width: 500, height: 500),
-                                  actions: ScreenshotActions(copy: {}, save: { nil }, pin: {}, close: {}, dragFile: { nil }), doc: doc)
+                                  actions: ScreenshotActions(copy: { true }, save: { nil }, pin: {}, close: {}, dragFile: { nil }), doc: doc)
         view.setCropAspect(.wide16x9)
         guard case .crop(let r)? = doc.items.first(where: { $0.id == id })?.kind else { Issue.record("no crop"); return }
         #expect(abs(r.width / r.height - 16.0 / 9) < 0.01)

@@ -24,7 +24,7 @@ public enum SmallFile {
     static func jpeg(contentsOf url: URL, under limit: Int) async -> Data? {
         await Task.detached(priority: .userInitiated) {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+                  let image = BatchWatermark.upright(source) else { return nil }
             return fit(image, under: limit)
         }.value
     }
@@ -43,7 +43,7 @@ public enum SmallFile {
     public static func compressImage(data: Data, filename: String, under limit: Int) async throws -> URL {
         let jpeg = await Task.detached(priority: .userInitiated) {
             CGImageSourceCreateWithData(data as CFData, nil)
-                .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+                .flatMap(BatchWatermark.upright) // phones store photos sideways, and the JPEG has no EXIF to say so
                 .flatMap { fit($0, under: limit) }
         }.value
         guard let jpeg else { throw DoesNotFit() }

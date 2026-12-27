@@ -83,8 +83,11 @@ final class BatchWatermark {
 
     /// The photo upright (EXIF orientation applied) at full size.
     nonisolated static func upright(_ url: URL) -> (image: CGImage, source: CGImageSource)? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { source in upright(source).map { ($0, source) } }
+    }
+
+    nonisolated static func upright(_ source: CGImageSource) -> CGImage? {
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -93,7 +96,7 @@ final class BatchWatermark {
                   kCGImageSourceShouldCacheImmediately: true,
               ] as CFDictionary)
         else { return nil }
-        return (image, source)
+        return image
     }
 
     /// Writes the photo with its mark into `folder` under the same name; returns the new file.
@@ -125,6 +128,7 @@ final class BatchWatermark {
         if out.standardizedFileURL == url.standardizedFileURL { // never over the original
             out = folder.appendingPathComponent(url.deletingPathExtension().lastPathComponent + " watermarked").appendingPathExtension(ext)
         }
+        out = ScreenshotWindows.unused(out) // nor over another file: two photos can share a name
         guard let destination = CGImageDestinationCreateWithURL(out as CFURL, type as CFString, 1, nil) else { throw Failure.unwritable }
         // Keep the metadata (camera, date, GPS, profile); the pixels are upright now.
         var props = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]) ?? [:]

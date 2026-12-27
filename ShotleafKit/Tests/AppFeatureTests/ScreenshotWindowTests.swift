@@ -45,7 +45,7 @@ struct ScreenshotWindowTests {
     @Test("chromeHeight really covers header + toolbar + hints")
     func chrome() {
         let display = CGSize(width: 340, height: 780)
-        let noop = ScreenshotActions(copy: {}, save: { nil }, pin: {}, close: {}, dragFile: { nil })
+        let noop = ScreenshotActions(copy: { true }, save: { nil }, pin: {}, close: {}, dragFile: { nil })
         let host = NSHostingView(rootView: ScreenshotView(
             image: NSImage(size: display), cgImage: Self.blankImage, pixelSize: CGSize(width: 680, height: 1560),
             displaySize: display, actions: noop, doc: AnnotationDocument()))
@@ -59,7 +59,7 @@ struct ScreenshotWindowTests {
         let doc = AnnotationDocument()
         doc.add(.crop(CGRect(x: 10, y: 10, width: 100, height: 60)))
         doc.tool = .crop // the proportions pill shows too
-        let noop = ScreenshotActions(copy: {}, save: { nil }, pin: {}, close: {}, dragFile: { nil })
+        let noop = ScreenshotActions(copy: { true }, save: { nil }, pin: {}, close: {}, dragFile: { nil })
         let view = ScreenshotView(image: NSImage(size: display), cgImage: Self.blankImage, pixelSize: CGSize(width: 520, height: 320),
                                   displaySize: display, actions: noop, doc: doc)
         let fit = NSHostingView(rootView: view).fittingSize
@@ -102,7 +102,7 @@ struct ScreenshotWindowTests {
             ("Shotleaf" as NSString).draw(at: NSPoint(x: 40, y: 160), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 40), .foregroundColor: NSColor.white])
             return true
         }
-        let noop = ScreenshotActions(copy: {}, save: { nil }, pin: {}, close: {}, dragFile: { nil })
+        let noop = ScreenshotActions(copy: { true }, save: { nil }, pin: {}, close: {}, dragFile: { nil })
         var rect = CGRect(x: 0, y: 0, width: 1280, height: 720)
         let cg = try #require(image.cgImage(forProposedRect: &rect, context: nil, hints: nil))
         let doc = AnnotationDocument()

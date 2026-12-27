@@ -43,11 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
         // One Shotleaf at a time: two copies fight over the global hotkeys.
-        let me = NSRunningApplication.current
-        let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
-            .filter { $0 != me }
-        guard others.isEmpty else {
-            NSApp.terminate(nil)
+        if !OlderCopy.others.isEmpty {
+            Task {
+                if await OlderCopy.giveWay() { await coordinator.start() } else { NSApp.terminate(nil) }
+            }
             return
         }
         #if DEBUG
@@ -66,6 +65,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Finder › Open With › Shotleaf (or a picture dropped on the app): each one in the editor.
     func application(_ application: NSApplication, open urls: [URL]) {
         coordinator.openImages(urls)
+    }
+
+    /// A recording in progress is saved first. (Shotleaf's own restarts save it before they get here:
+    /// they quit from a task, and the main queue doesn't run another one until that ends.)
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard coordinator.holdsRecording else { return .terminateNow }
+        Task {
+            sender.reply(toApplicationShouldTerminate: await coordinator.keepRecording())
+        }
+        return .terminateLater
     }
 
     /// Clicking the Dock icon (when shown) opens Settings — there's no main window.

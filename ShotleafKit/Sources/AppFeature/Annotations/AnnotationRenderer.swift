@@ -143,16 +143,22 @@ enum AnnotationRenderer {
         guard !area.isEmpty else { return }
         let scale = CGFloat(image.width) / imageSize.width
         let pixels = CGRect(x: area.minX * scale, y: area.minY * scale, width: area.width * scale, height: area.height * scale).integral
-        guard let crop = image.cropping(to: pixels) else { return }
         let cells = CGSize(width: max(1, (area.width / AnnotationStyle.blurBlock).rounded()),
                            height: max(1, (area.height / AnnotationStyle.blurBlock).rounded()))
-        guard let small = CGContext.sRGB(width: Int(cells.width), height: Int(cells.height))
-        else { return }
-        small.interpolationQuality = .medium
-        small.draw(crop, in: CGRect(origin: .zero, size: cells))
-        guard let tiny = small.makeImage() else { return }
+        guard let tiny = shrunk(image, pixels, to: cells) else { // out of memory: covered, never left readable
+            ctx.setFillColor(NSColor.gray.cgColor)
+            ctx.fill(area)
+            return
+        }
         ctx.interpolationQuality = .none
         drawUpright(tiny, in: area, ctx: ctx)
+    }
+
+    private static func shrunk(_ image: CGImage, _ pixels: CGRect, to cells: CGSize) -> CGImage? {
+        guard let crop = image.cropping(to: pixels), let small = CGContext.sRGB(width: Int(cells.width), height: Int(cells.height)) else { return nil }
+        small.interpolationQuality = .medium
+        small.draw(crop, in: CGRect(origin: .zero, size: cells))
+        return small.makeImage()
     }
 
     private static func step(_ c: CGPoint, number: Int, color: NSColor, in ctx: CGContext) {

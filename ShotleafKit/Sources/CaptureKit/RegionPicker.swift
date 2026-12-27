@@ -22,6 +22,12 @@ final class RegionPicker {
         }
     }
 
+    /// Takes the frozen pictures of the screens; tests give their own.
+    private let freeze: @MainActor () async throws -> [Frozen]
+
+    init(freeze: @escaping @MainActor () async throws -> [Frozen] = RegionPicker.freezeScreens) { self.freeze = freeze }
+
+    private var picking = false
     private var windows: [NSPanel] = []
     private var continuation: CheckedContinuation<Picked, Error>?
 
@@ -48,8 +54,10 @@ final class RegionPicker {
     /// Just where the user pointed (scrolling capture films it live, recording records it).
     /// `allowScrolling`: false hides S (scrolling screenshot), e.g. when picking an area to record.
     func pickArea(allowScrolling: Bool = true) async throws -> Picked {
-        guard continuation == nil else { throw AppError.cancelled } // already picking
-        let frozen = try await freezeScreens()
+        guard !picking else { throw AppError.cancelled }
+        picking = true // before the first await: two quick presses would both get through
+        defer { picking = false }
+        let frozen = try await freeze()
         guard !frozen.isEmpty else { throw AppError.missingContext(String(localized: "No screen to capture")) }
         let windowFrames = Self.onScreenWindowFrames()
 
@@ -61,7 +69,7 @@ final class RegionPicker {
 
     // MARK: Freeze
 
-    fileprivate struct Frozen {
+    struct Frozen {
         let screen: NSScreen
         let displayID: CGDirectDisplayID
         let image: CGImage
@@ -69,7 +77,7 @@ final class RegionPicker {
         let globalFrame: CGRect
     }
 
-    private func freezeScreens() async throws -> [Frozen] {
+    static func freezeScreens() async throws -> [Frozen] {
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)

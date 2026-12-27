@@ -14,6 +14,11 @@ final class RecordingController: NSObject {
     /// `busy`: picking the area, starting, pausing, resuming or finishing.
     private(set) var phase = Phase.idle
 
+    /// The area is being picked: nothing recorded yet.
+    @ObservationIgnored private var picking = false
+    /// There is, or is about to be, a video that quitting now would lose.
+    var holdsVideo: Bool { phase != .idle && !picking }
+
     @ObservationIgnored var finished: (URL) -> Void = { _ in }
     @ObservationIgnored var failed: (Error) -> Void = { _ in }
 
@@ -43,9 +48,12 @@ final class RecordingController: NSObject {
     private func start() {
         phase = .busy
         endedBySystem = false
+        picking = true
         Task { [self] in
             do {
+                defer { picking = false }
                 let area = try await capture.pickRecordingArea()
+                picking = false
                 let (rect, visible) = Self.screenRect(of: area)
                 let frame = RecordingChrome.frame(around: rect)
                 let controls = RecordingControls()
@@ -105,6 +113,17 @@ final class RecordingController: NSObject {
             do { finished(try await recorder.stop()) } catch { failed(error) }
             phase = .idle
         }
+    }
+
+    /// Before quitting: stops as soon as it can and waits until `finished` has the video.
+    /// False if that takes too long.
+    func finish(within limit: Duration = .seconds(60)) async -> Bool {
+        let end = ContinuousClock.now + limit
+        while holdsVideo, ContinuousClock.now < end {
+            stop() // nothing while it's starting, pausing or finishing already
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return !holdsVideo
     }
 
     /// Stop and throw the recording away: no window, no file.

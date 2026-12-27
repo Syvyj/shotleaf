@@ -43,8 +43,7 @@ public final class AppCoordinator {
             let saved = snippets.save(title: String(localized: "Screenshot"), text: "", pngs: [png], folder: folder)
             return snippets.folder(saved.folder)?.name
         }
-        recording.finished = { [weak self] url in Task { await self?.screenshots.showRecording(url) } }
-        recording.failed = { [weak self] in self?.screenshots.showProblem($0, title: "Couldn’t record the screen") }
+        handleRecordings()
         if isOn(.clipboard) { clipboard.start() }
         if isOn(.snippets) { expander.start() }
         Self.log.notice("startup permissions: \(String(describing: self.permissions), privacy: .public) bundle: \(Bundle.main.bundlePath, privacy: .public)")
@@ -133,7 +132,7 @@ public final class AppCoordinator {
     /// From the menu: the entry goes onto the clipboard and into the app in front.
     public func pasteFromHistory(_ id: UUID) {
         guard let item = clipboard.items.first(where: { $0.id == id }) else { return }
-        clipboardPanel.pick(item, .paste)
+        clipboardPanel.pickFromMenu(item)
     }
 
     public func cancelPasteQueue() { clipboardPanel.cancelQueue() }
@@ -200,6 +199,37 @@ public final class AppCoordinator {
     /// Record an area of the screen; while recording, stop.
     public func toggleRecording() { recording.toggle() }
 
+    /// Quitting now would lose a recording.
+    public var holdsRecording: Bool { recording.holdsVideo }
+
+    /// Before quitting: the recording in progress goes into the screenshots folder (there's no window
+    /// to come, and the next launch clears the temporary files). False: not saved, so don't quit;
+    /// its window opens instead, to save it elsewhere.
+    public func keepRecording() async -> Bool {
+        if let keeping { return await keeping.value } // asked twice: one answer for both
+        guard holdsRecording else { return true }
+        let task = Task { await saveRecording() }
+        keeping = task
+        defer { keeping = nil }
+        return await task.value
+    }
+    @ObservationIgnored private var keeping: Task<Bool, Never>?
+
+    private func saveRecording() async -> Bool {
+        var unsaved: URL?
+        recording.finished = { if RecordingModel.keep($0) == nil { unsaved = $0 } }
+        let done = await recording.finish()
+        handleRecordings()
+        if let unsaved { await screenshots.showRecording(unsaved) }
+        return done && unsaved == nil
+    }
+
+    /// A finished recording opens in its window; a failure is said in the usual one.
+    func handleRecordings() {
+        recording.finished = { [weak self] url in Task { await self?.screenshots.showRecording(url) } }
+        recording.failed = { [weak self] in self?.screenshots.showProblem($0, title: "Couldn’t record the screen") }
+    }
+
     /// A new shot: into the editor, or straight to the clipboard / a file
     /// (Settings → Screenshots). Kept for "Edit Last Screenshot" either way.
     func deliver(_ shot: ImagePayload) {
@@ -265,12 +295,14 @@ public final class AppCoordinator {
 
     /// Everything Shotleaf keeps, then quit (a running app would write some of it back).
     public func deleteAllData() {
-        clipboard.stop()
-        expander.stop()
-        try? FileManager.default.removeItem(at: AppInfo.supportFolder) // history, snippets, recent shots, style
-        ShotLinks.token = nil
-        try? SMAppService.mainApp.unregister()
         Task {
+            guard await keepRecording() else { return } // the user's video, not Shotleaf's data
+            clipboard.stop()
+            expander.stop()
+            try? FileManager.default.removeItem(at: AppInfo.supportFolder) // history, snippets, recent shots, style
+            ShotLinks.token = nil
+            try? await SMAppService.mainApp.unregister()
+            await Task.yield()
             // Again: a save still in flight (a sensitive entry's expiry, a snippet) may have made the folder anew.
             try? FileManager.default.removeItem(at: AppInfo.supportFolder)
             UserDefaults.standard.removePersistentDomain(forName: AppInfo.bundleID)

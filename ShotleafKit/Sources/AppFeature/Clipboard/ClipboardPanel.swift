@@ -118,6 +118,8 @@ final class ClipboardPanelController {
     private var monitor: Any?
     /// The app the user was in: the paste goes there, and only there.
     private var target: pid_t?
+    /// ⌘V into the target; tests count it instead.
+    var pressPaste: @MainActor () -> Void = Paster.pressCommandV
 
     init(history: ClipboardHistory, snippets: SnippetStore) {
         self.history = history
@@ -383,6 +385,12 @@ final class ClipboardPanelController {
         Toast.show(snippets.folder(saved.folder).map { String(localized: "Saved to “\($0.name)”") } ?? String(localized: "Saved as a snippet"))
     }
 
+    /// An entry picked in the menu bar menu, no panel.
+    func pickFromMenu(_ item: ClipItem) {
+        target = NSWorkspace.shared.frontmostApplication?.processIdentifier // a menu bar menu doesn't take the front
+        pick(item, .paste)
+    }
+
     func pick(_ item: ClipItem, _ mode: Mode) {
         history.copy(item, plain: mode == .plain)
         close()
@@ -398,7 +406,7 @@ final class ClipboardPanelController {
         Task {
             try? await Task.sleep(for: .milliseconds(60)) // the panel's key status goes back to the app first
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target else { return }
-            Paster.pressCommandV()
+            pressPaste()
             if left > 0 { // the caret to the snippet's {cursor}
                 try? await Task.sleep(for: .milliseconds(120))
                 Paster.pressLeft(left)

@@ -5,7 +5,8 @@ import UniformTypeIdentifiers
 /// What the screenshot window can do; wired by `ScreenshotWindows`. Copy,
 /// save, pin and drag use the screenshot *with* its annotations.
 struct ScreenshotActions {
-    var copy: () -> Void
+    /// False if the edits couldn't be drawn (nothing was copied).
+    var copy: () -> Bool
     var save: () -> URL?
     var pin: () -> Void
     var close: () -> Void
@@ -23,6 +24,6 @@ struct ScreenshotActions {
     var link: (Int) async throws -> URL = { _ in throw ShotLinks.Failure.notSetUp }
     /// The system share menu (AirDrop, Messages, Mail…).
     var share: () -> Void = {}
-    /// Keeps the result as a snippet (in the folder last opened); that folder's name, if any.
+    /// Keeps the result as a snippet (in the folder last opened); what to say about it, nil if it wasn't kept.
     var toSnippets: () -> String? = { nil }
 }

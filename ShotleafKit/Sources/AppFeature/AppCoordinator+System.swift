@@ -58,7 +58,7 @@ extension AppCoordinator {
         if let code { UserDefaults.standard.set([code], forKey: "AppleLanguages") }
         else { UserDefaults.standard.removeObject(forKey: "AppleLanguages") }
         UserDefaults.standard.set(true, forKey: Self.reopenSettingsKey)
-        Self.relaunch()
+        Task { await relaunch() }
     }
 
     static let reopenSettingsKey = "reopenSettings"
@@ -121,7 +121,7 @@ extension AppCoordinator {
                 guard let granted = missing.first(where: { self.container.permissions.status($0) == .granted }) else { continue }
                 Self.log.notice("\(String(describing: granted), privacy: .public) granted — restarting")
                 if self.onboarding?.isVisible == true { UserDefaults.standard.set(true, forKey: Self.reopenGuideKey) }
-                Self.relaunch()
+                await self.relaunch()
                 return
             }
         }
@@ -135,7 +135,8 @@ extension AppCoordinator {
     }
 
     /// Opens a fresh copy once this one has quit (two copies can't run at once).
-    static func relaunch() {
+    func relaunch() async {
+        guard await keepRecording() else { return }
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
         task.arguments = ["-c", "\(Updates.waitForQuit); open \"$0\"", Bundle.main.bundlePath]

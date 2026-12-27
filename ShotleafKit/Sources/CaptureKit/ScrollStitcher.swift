@@ -54,15 +54,18 @@ struct ScrollStitcher {
     mutating func add(_ frame: [UInt8]) -> Step {
         precondition(frame.count == width * height * 4)
         let rows = Self.rows(frame, width: width, height: height)
-        defer { previous = rows }
         guard !previous.isEmpty else {
+            previous = rows
             pixels = frame
             return .first
         }
         let rowBytes = width * 4
         let edges = footer.map { (top: header, bottom: $0) } ?? Self.staticEdges(previous, rows)
-        if footer == nil, edges.top + edges.bottom >= height - Self.minOverlap(height) { return .still }
-        guard let shift = Self.shift(from: previous, to: rows, skipTop: edges.top, skipBottom: edges.bottom) else { return .lost }
+        if footer == nil, edges.top + edges.bottom >= height - Self.minOverlap(height) { previous = rows; return .still }
+        guard let shift = Self.shift(from: previous, to: rows, skipTop: edges.top, skipBottom: edges.bottom) else { return .lost } // `previous` stays: only from there does the page go on without a gap
+        // A blank frame (a page still loading) says nothing about where it is.
+        if shift == 0, rows.lazy.filter({ !$0.plain }).prefix(4).count < 4 { return .still }
+        previous = rows
         guard shift > 0 else { return .still }
         if footer == nil { // the first real scroll: what stayed put is a bar
             header = edges.top

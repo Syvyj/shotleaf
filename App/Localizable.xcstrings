@@ -87,6 +87,16 @@
         }
       }
     },
+    "An older Shotleaf (%@) is running": {
+      "localizations": {
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запущено старішу Shotleaf (%@)"
+          }
+        }
+      }
+    },
     "API key": {
       "localizations": {
         "uk": {
@@ -1070,6 +1080,16 @@
         }
       }
     },
+    "Shotleaf downloads it, checks it and restarts in a few seconds. Open screenshots and recordings close, so copy or save what you need first.": {
+      "localizations": {
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shotleaf завантажить її, перевірить і перезапуститься за кілька секунд. Відкриті скріншоти й записи закриються, тож скопіюйте чи збережіть потрібне."
+          }
+        }
+      }
+    },
     "Shrink by 25% (-) — hold for sizes": {
       "localizations": {
         "uk": {
@@ -2040,6 +2060,16 @@
         }
       }
     },
+    "Quit it and use %@? Save what’s open in it first. Then move the old copy to the Trash, or it may start again at login: %@": {
+      "localizations": {
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрити її та користуватися %@? Спершу збережіть у ній те, що відкрито. Потім перенесіть стару копію в Смітник, інакше вона може знову запуститися при вході: %@"
+          }
+        }
+      }
+    },
     "Quit Shotleaf": {
       "localizations": {
         "uk": {
@@ -2566,6 +2596,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Підтримати автора"
+          }
+        }
+      }
+    },
+    "The edits couldn’t be drawn. Undo the last one, or close other windows, and try again.": {
+      "localizations": {
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не вдалося намалювати правки. Скасуйте останню або закрийте інші вікна й спробуйте ще раз."
           }
         }
       }
@@ -3939,16 +3979,6 @@
         }
       }
     },
-    "Shotleaf downloads it, checks it and restarts in a few seconds. Open screenshots close, so copy or save what you need first.": {
-      "localizations": {
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shotleaf завантажить її, перевірить і перезапуститься за кілька секунд. Відкриті скріншоти закриються, тож скопіюйте чи збережіть потрібне."
-          }
-        }
-      }
-    },
     "You have %@. Shotleaf downloads the new version, checks it and restarts; your settings and permissions stay.": {
       "localizations": {
         "uk": {
@@ -5185,6 +5215,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "25 МБ"
+          }
+        }
+      }
+    },
+    "Quit the Old One": {
+      "localizations": {
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрити стару"
           }
         }
       }

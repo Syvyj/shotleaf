@@ -134,7 +134,7 @@ public enum GuideShots {
         }
         if framed { doc.backdrop = Backdrop() }
         if let watermark { doc.watermark = Watermark(text: watermark, position: 8, size: 0.2, opacity: 0.6) }
-        let actions = ScreenshotActions(copy: {}, save: { nil }, pin: {}, close: {}, dragFile: { nil })
+        let actions = ScreenshotActions(copy: { true }, save: { nil }, pin: {}, close: {}, dragFile: { nil })
         let width = max(size.width + 2 * ScreenshotView.margin, ScreenshotView.minContentWidth) + 28
         return ScreenshotWindows.makePanel(ScreenshotView(image: NSImage(cgImage: shot, size: size), cgImage: shot,
                                                           pixelSize: CGSize(width: shot.width, height: shot.height), displaySize: size,

@@ -58,12 +58,18 @@ enum Paster {
 
     /// ⌫ `count` times (to remove a typed abbreviation), one at a time: some apps
     /// drop keys that arrive all at once, which left the abbreviation's first character behind.
-    static func pressDelete(_ count: Int) async {
+    /// Stops, with false, once `ok` says no.
+    @discardableResult
+    static func pressDelete(_ count: Int, while ok: () -> Bool = { true }, press: @MainActor () -> Void = pressDeleteOnce) async -> Bool {
         for _ in 0..<count {
-            press([(51, true, CGEventFlags()), (51, false, CGEventFlags())])
+            guard ok() else { return false }
+            press()
             try? await Task.sleep(for: .milliseconds(8))
         }
+        return true
     }
+
+    static func pressDeleteOnce() { press([(51, true, CGEventFlags()), (51, false, CGEventFlags())]) }
 
     private static func press(_ keys: [(Int, Bool, CGEventFlags)]) {
         let source = CGEventSource(stateID: .combinedSessionState)
@@ -82,7 +88,9 @@ enum Paster {
         }
     }
 
-    static func restore(_ saved: [[NSPasteboard.PasteboardType: Data]], to board: NSPasteboard = .general) {
+    /// Nothing if the clipboard has changed since it was at `change`: the user copied something meanwhile.
+    static func restore(_ saved: [[NSPasteboard.PasteboardType: Data]], to board: NSPasteboard = .general, ifStill change: Int? = nil) {
+        if let change, board.changeCount != change { return }
         board.clearContents()
         let items = saved.map { types in
             let item = NSPasteboardItem()

@@ -31,45 +31,40 @@ final class ScreenshotWindows {
         let doc = AnnotationDocument()
 
         /// The shot with its marks (or the untouched original), as PNG.
-        let result: () -> Data = {
-            let picture = doc.base?.image ?? cgImage
-            let size = doc.base?.size ?? display
-            guard !doc.isEmpty || doc.base != nil || doc.backdrop != nil || doc.watermark != nil,
-                  var composed = AnnotationRenderer.export(picture, imageSize: size, items: doc.items,
-                                                           canvas: doc.base?.cutOut == true ? .clear : .white, watermark: doc.watermark)
-            else { return payload.data }
-            if let backdrop = doc.backdrop,
-               let framed = backdrop.framed(composed, scale: CGFloat(picture.width) / size.width) { composed = framed }
-            return NSBitmapImageRep(cgImage: composed).representation(using: .png, properties: [:]) ?? payload.data
+        /// nil (said in an alert) if the marks couldn't be drawn.
+        let result: () -> Data? = {
+            let png = Self.render(payload.data, cgImage, size: display, doc: doc)
+            if png == nil { Task { SaveError.show(RenderFailed(), saving: String(localized: "the screenshot")) } }
+            return png
         }
 
         var panel: FloatingPanel!
         let report: () -> Void = {
-            guard let edited else { return }
-            let png = result()
+            guard let edited, let png = Self.render(payload.data, cgImage, size: display, doc: doc) else { return }
             if png != payload.data { edited(png) }
         }
         let close: () -> Void = { [weak self] in report(); self?.close(panel) }
         let actions = ScreenshotActions(
             copy: {
-                let png = result()
+                guard let png = result() else { return false }
                 Self.copy(png, own: edited != nil) // already in the history: no second entry
                 if png != payload.data { edited?(png) }
+                return true
             },
-            save: { Self.save(result(), scale: scale) },
+            save: { result().flatMap { Self.save($0, scale: scale) } },
             pin: { [weak self] in
-                let png = result()
-                guard let pinned = NSImage(data: png), let rep = NSBitmapImageRep(data: png) else { return }
+                guard let png = result(), let pinned = NSImage(data: png), let rep = NSBitmapImageRep(data: png) else { return }
                 close()
                 self?.pin(pinned, size: CGSize(width: CGFloat(rep.pixelsWide) / scale, height: CGFloat(rep.pixelsHigh) / scale), data: png)
             },
             close: close,
-            dragFile: { Self.writeTempPNG(result()) },
+            dragFile: { result().map(Self.writeTempPNG) },
             saveAs: { type in
                 let ask = Self.savePanel(type)
                 ask.beginSheetModal(for: panel) { response in
-                    let png = Self.settings.saveAt1x ? Self.oneX(result(), scale: scale) : result()
-                    guard response == .OK, let url = ask.url,
+                    guard response == .OK, let url = ask.url, let made = result() else { return }
+                    let png = Self.settings.saveAt1x ? Self.oneX(made, scale: scale) : made
+                    guard
                           let data = Self.encoded(png, as: type, scale: Self.settings.saveAt1x ? 1 : scale) else { return }
                     do { try data.write(to: url) } catch { SaveError.show(error, saving: String(localized: "the screenshot")) }
                 }
@@ -77,30 +72,62 @@ final class ScreenshotWindows {
             saveSmall: { limit in
                 let ask = Self.savePanel(.jpeg)
                 ask.beginSheetModal(for: panel) { response in
-                    guard response == .OK, let url = ask.url else { return }
-                    let png = result()
+                    guard response == .OK, let url = ask.url, let png = result() else { return }
                     Task {
                         guard let data = await SmallFile.jpeg(png: png, under: limit) else { NSSound.beep(); return }
                         do { try data.write(to: url) } catch { SaveError.show(error, saving: String(localized: "the screenshot")) }
                     }
                 }
             },
-            copySmall: { limit in await Self.copySmall(result(), limit: limit) },
-            dragSmallFile: { limit in await Self.smallDragFile(result(), limit: limit) },
-            link: { hours in try await ShotLinks.upload(result(), hours: hours) },
+            copySmall: { limit in
+                guard let png = result() else { return false }
+                return await Self.copySmall(png, limit: limit)
+            },
+            dragSmallFile: { limit in
+                guard let png = result() else { return nil }
+                return await Self.smallDragFile(png, limit: limit)
+            },
+            link: { hours in
+                guard let png = result() else { throw RenderFailed() }
+                return try await ShotLinks.upload(png, hours: hours)
+            },
             share: {
-                guard let view = panel.contentView else { return }
+                guard let view = panel.contentView, let png = result() else { return }
                 let at = view.convert(panel.mouseLocationOutsideOfEventStream, from: nil)
-                NSSharingServicePicker(items: [Self.writeTempPNG(result())])
+                NSSharingServicePicker(items: [Self.writeTempPNG(png)])
                     .show(relativeTo: NSRect(origin: at, size: .zero), of: view, preferredEdge: .maxY)
             },
-            toSnippets: { [weak self] in self?.toSnippets(result()) }
+            toSnippets: { [weak self] in
+                guard let self, let png = result() else { return nil }
+                return toSnippets(png).map { String(localized: "Saved to “\($0)”") } ?? String(localized: "Saved as a snippet")
+            }
         )
         let width = max(display.width + margin, ScreenshotView.minContentWidth) + 28
         panel = Self.makePanel(ScreenshotView(image: image, cgImage: cgImage, pixelSize: pixels, displaySize: display, actions: actions, doc: doc),
                           proposedWidth: width, resizable: true)
         panel.setFrameOrigin(Self.placed(panel.frame.size, centeredIn: visible))
         present(panel)
+    }
+
+    /// The edits couldn't be drawn (out of memory).
+    struct RenderFailed: LocalizedError {
+        var errorDescription: String? { String(localized: "The edits couldn’t be drawn. Undo the last one, or close other windows, and try again.") }
+    }
+
+    /// The shot with its marks as PNG: the original only when there are none. nil if they couldn't be
+    /// drawn: the original instead would give away what was blurred.
+    static func render(_ original: Data, _ cgImage: CGImage, size display: CGSize, doc: AnnotationDocument) -> Data? {
+        let picture = doc.base?.image ?? cgImage
+        let size = doc.base?.size ?? display
+        guard !doc.isEmpty || doc.base != nil || doc.backdrop != nil || doc.watermark != nil else { return original }
+        guard var composed = AnnotationRenderer.export(picture, imageSize: size, items: doc.items,
+                                                       canvas: doc.base?.cutOut == true ? .clear : .white, watermark: doc.watermark)
+        else { return nil }
+        if let backdrop = doc.backdrop {
+            guard let framed = backdrop.framed(composed, scale: CGFloat(picture.width) / size.width) else { return nil }
+            composed = framed
+        }
+        return NSBitmapImageRep(cgImage: composed).representation(using: .png, properties: [:])
     }
 
     /// Text read off a screenshot, in a small window to select, fix and copy.
@@ -301,7 +328,7 @@ final class ScreenshotWindows {
     }
 
     /// `url`, or "name 2.png", "name 3.png"… when it's taken: two saves in one second keep both.
-    static func unused(_ url: URL) -> URL {
+    nonisolated static func unused(_ url: URL) -> URL {
         let fm = FileManager.default
         guard fm.fileExists(atPath: url.path) else { return url }
         let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension, folder = url.deletingLastPathComponent()
