@@ -20,7 +20,7 @@ struct ScreenshotWindowTests {
         weak var panel = try #require(windows.open.values.first)
         windows.close(panel)
         // Freed once the close's task has run and AppKit's pool drained: poll, other tests may hold the main thread.
-        for _ in 0..<40 where panel != nil { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<400 where panel != nil { try await Task.sleep(for: .milliseconds(50)) } // a CI runner needs over 2 s
         #expect(panel == nil)
     }
 
